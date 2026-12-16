@@ -43,6 +43,102 @@ Supported ecosystems:
 
 ---
 
+## 📡 Exposed Entities & Sensors
+
+WearableSync automatically creates and maintains standard Home Assistant sensors for your devices. 
+
+> **Adaptive Sensor Generation:** Sensors are dynamically provisioned based on the active hardware capabilities of your account. If a device does not track a specific metric (e.g. skin temperature or cycling power), the corresponding sensor is cleanly omitted to keep your entity registry tidy.
+
+---
+
+### 🔋 Energy & Recovery Sensors
+
+| Sensor | Entity Name (Zepp) | Entity Name (Garmin) | Unit | Description / Attributes |
+| :--- | :--- | :--- | :---: | :--- |
+| `sensor.<device>_hybrid_charge` | **HybridCharge** | **Body Battery** | — | Real-time energy reserve (0–100). Attributes: `wake`, `balance` |
+| `sensor.<device>_hybrid_charge_wake` | **HybridCharge wake** | **Body Battery peak** | — | Morning charge level upon wake-up / recovery peak |
+| `sensor.<device>_readiness` | **Readiness score** | **Training Readiness** | — | Morning physical readiness index (0–100) |
+| `sensor.<device>_biocharge_physical` | **BioCharge physical** | *(Zepp only)* | `%` | Cumulative physical energy reserve |
+| `sensor.<device>_biocharge_mental` | **BioCharge mental** | *(Zepp only)* | `%` | Continuous mental resilience reserve |
+| `sensor.<device>_biocharge_insight` | **BioCharge insight** | *(Zepp only)* | — | Discrete recovery state evaluation index |
+
+---
+
+### 🌙 Daily Biometrics & Sleep
+
+| Sensor | Name | Device Class / Unit | Description |
+| :--- | :--- | :---: | :--- |
+| `steps_today` | Steps today | `steps` | Daily accumulated step count (Attributes: `goal`) |
+| `distance_today` | Distance today | `km` / `mi` | Daily walking and running distance |
+| `calories_today` | Calories today | `kcal` | Active burning calories burned today |
+| `active_minutes_today` | Active minutes today | `min` | Moderate and vigorous activity duration |
+| `resting_hr` | Resting heart rate | `bpm` | Lowest nocturnal / resting heart rate |
+| `sleep_total` | Sleep total | `min` | Total sleep time (Attributes: `start`, `end`, `awake_min`) |
+| `sleep_deep` | Sleep deep | `min` | Slow-wave deep sleep stage duration |
+| `sleep_light` | Sleep light | `min` | Light sleep stage duration |
+| `sleep_rem` | Sleep REM | `min` | Rapid Eye Movement sleep stage duration |
+| `sleep_score` | Sleep score | — | Quality score of the main nocturnal sleep (0–100) |
+| `hrv_avg` | HRV average | `ms` | Nocturnal average Heart Rate Variability (RMSSD) |
+| `hrv_last` | HRV last | `ms` | Most recently recorded HRV measurement |
+| `stress_current` | Stress current | — | Real-time autonomic nervous stress level (0–100) |
+| `stress_avg` | Stress average | — | Full-day average stress level (Attributes: `min`, `max`) |
+| `pai_total` | PAI total / Vitality | — | 7-day rolling cardiovascular activity index (Attributes: `daily`) |
+| `spo2` | SpO2 | `%` | Blood oxygen saturation level (Attributes: `measured_at`) |
+| `skin_temp_delta` | Skin temperature delta | `°C` / `°F` | Deviation from nocturnal baseline skin temperature |
+| `lactate_hr` | Lactate threshold HR | `bpm` | Heart rate threshold estimated by aerobic tests |
+| `emotion` | Emotion state | — | Categorized emotional state label |
+
+---
+
+### 🏋️ Workouts & Performance Telemetry
+
+| Sensor | Name | Unit | Description |
+| :--- | :--- | :---: | :--- |
+| `last_workout` | Last workout | — | Sport title & discipline (Attributes: GPS trackid, pace, HR, load, gear) |
+| `last_workout_date` | Last workout date | `timestamp` | Exact finish time in ISO format |
+| `last_workout_duration`| Last workout duration | `min` | Active workout time |
+| `last_workout_distance`| Last workout distance | `km` / `mi` | Distance covered in the session |
+| `last_workout_calories`| Last workout calories | `kcal` | Energy expenditure of the activity |
+| `last_workout_avg_hr`  | Last workout avg HR | `bpm` | Average heart rate during the workout |
+| `last_workout_max_hr`  | Last workout max HR | `bpm` | Peak heart rate recorded |
+| `last_workout_load`    | Last workout load | — | EPOC / Exercise training load score |
+| `vo2_max`              | VO2 Max | `mL/kg/min` | Maximal oxygen uptake calculated by your device |
+| `workouts_7d_count`    | Workouts 7d | — | Sessions completed in the last 7 days (Attributes: 7d distance, duration, load) |
+| `workouts_7d_distance` | Workouts 7d distance | `km` / `mi` | Cumulative 7-day training distance |
+| `workouts_7d_load`     | Workouts 7d load | — | Cumulative 7-day training load |
+| `workouts_30d_count`   | Workouts 30d | — | Sessions completed in the last 30 days (Attributes: 30d distance) |
+| `workouts_total_count` | Workouts total | — | All-time workout counter (Attributes: total distance) |
+| `archive_synced_details` | Archive DB details | — | Workouts with full telemetry & GPS points in local SQLite |
+
+---
+
+### ⚖️ Smart Scale & Body Composition
+
+Created automatically when an Amazfit, Garmin Index, or Xiaomi scale is present:
+
+| Sensor | Name | Unit | Description |
+| :--- | :--- | :---: | :--- |
+| `scale_weight` | Weight | `kg` / `lb` | Most recent body weight measurement |
+| `scale_bmi` | BMI | — | Body Mass Index categorized by medical thresholds |
+| `scale_fat_rate` | Body fat | `%` | Total body fat percentage (Attributes: `subcutaneous_fat`) |
+| `scale_muscle_rate` | Muscle mass | `%` | Total body muscle percentage |
+| `scale_skeletal_muscle` | Skeletal muscle | `kg` / `lb` | Absolute skeletal muscle mass |
+| `scale_water_rate` | Body water | `%` | Total body water percentage |
+| `scale_visceral_fat` | Visceral fat | — | Visceral fat rating (1–30) |
+| `scale_bone_mass` | Bone mass | `kg` / `lb` | Bone mineral mass |
+| `scale_metabolism` | Basal metabolism | `kcal` | Estimated Basal Metabolic Rate (BMR) |
+| `scale_body_score` | Body score | — | Comprehensive body composition rating (0–100) |
+| `scale_muscle_age` | Body age | `years` | Metabolic body age estimation |
+
+---
+
+### 👟 Dynamic Gear & Per-Sport Sensors
+
+- **Last Activity by Sport:** A dedicated timestamp sensor (`sensor.<device>_last_<sport>`) is automatically maintained for every sport discipline you practice (e.g. *Last Outdoor Running*, *Last Road Cycling*, *Last Strength Training*).
+- **Shoe & Bike Mileage Tracking (`Gear`):** If you register shoes or bikes in Zepp or Garmin Connect, a cumulative distance sensor (`sensor.<device>_gear_<name>`) tracks total mileage, remaining lifespan, session count, and percentage wear.
+
+---
+
 ## 📱 Supported Ecosystems & Authentication
 
 | Ecosystem | Supported Devices | Authentication Methods |
