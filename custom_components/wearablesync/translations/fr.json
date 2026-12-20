@@ -1,0 +1,182 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connecter WearableSync (Non officiel)",
+        "description": "Sélectionnez l'écosystème wearable à connecter :",
+        "menu_options": {
+          "brand_zepp": "Zepp / Amazfit (Montres, Helio, Balances)",
+          "brand_xiaomi": "Xiaomi (Mi Fitness / Xiaomi Cloud)",
+          "brand_garmin": "Garmin Connect (Montres, Edge, Balances Index)"
+        }
+      },
+      "brand_zepp": {
+        "title": "Connecter Zepp / Amazfit",
+        "description": "Choisissez votre méthode de connexion. Le serveur régional et les capteurs sont détectés automatiquement.",
+        "menu_options": {
+          "token": "Connexion Google / Apple (Assistant 1-Clic)",
+          "email": "E-mail et mot de passe (compte Zepp direct)",
+          "token_manual": "Saisir User ID et App Token manuellement"
+        }
+      },
+      "brand_xiaomi": {
+        "title": "Connecter Xiaomi (Mi Fitness)",
+        "description": "Choisissez comment vous connecter à Xiaomi Cloud (hlth.io.mi.com). Le QR Code est recommandé pour éviter la 2FA.",
+        "menu_options": {
+          "xiaomi_qr": "Connexion par QR Code (Recommandé — sans 2FA)",
+          "xiaomi_email": "Compte Xiaomi (E-mail / ID et Mot de passe)",
+          "xiaomi_token": "Jeton manuel (User ID, Service Token et ssecurity)"
+        }
+      },
+      "brand_garmin": {
+        "title": "Connecter Garmin Connect",
+        "description": "Saisissez les identifiants de votre compte Garmin Connect. Si l'authentification à deux facteurs (2FA/MFA) est activée, le code sera demandé à l'étape suivante.",
+        "data": {
+          "alias": "Nom / Alias (optionnel)",
+          "email": "E-mail",
+          "password": "Mot de passe",
+          "is_cn": "Utiliser le serveur Garmin Chine (garmin.cn)",
+          "scan_interval": "Intervalle de mise à jour (minutes)",
+          "backfill_days": "Historique biométrique à télécharger"
+        }
+      },
+      "garmin_mfa": {
+        "title": "Code de vérification Garmin (2FA)",
+        "description": "Saisissez le code de vérification à 6 chiffres envoyé par Garmin par e-mail, SMS ou application d'authentification.",
+        "data": {
+          "mfa_code": "Code de vérification (6 chiffres)"
+        }
+      },
+      "token": {
+        "title": "Connexion navigateur en cours...",
+        "description": "Finalisez la connexion dans l'onglet ouvert automatiquement."
+      },
+      "token_options": {
+        "title": "Compte associé !",
+        "description": "Identifiants reçus avec succès. Choisissez l'intervalle et l'historique.",
+        "data": {
+          "alias": "Nom / Alias (optionnel)",
+          "scan_interval": "Intervalle de mise à jour (minutes)",
+          "backfill_days": "Historique biométrique à télécharger"
+        }
+      },
+      "token_manual": {
+        "title": "Connexion manuelle (Zepp)",
+        "description": "Collez l'User ID et l'App Token extraits depuis watchface.zepp.com.",
+        "data": {
+          "alias": "Nom / Alias (optionnel)",
+          "user_id": "User ID",
+          "app_token": "App Token",
+          "scan_interval": "Intervalle de mise à jour (minutes)",
+          "backfill_days": "Historique biométrique à télécharger"
+        }
+      },
+      "email": {
+        "title": "Connexion E-mail et mot de passe (Zepp)",
+        "description": "Saisissez l'e-mail et le mot de passe de votre compte Zepp direct.",
+        "data": {
+          "alias": "Nom / Alias (optionnel)",
+          "email": "E-mail",
+          "password": "Mot de passe",
+          "scan_interval": "Intervalle de mise à jour (minutes)",
+          "backfill_days": "Historique biométrique à télécharger"
+        }
+      },
+      "xiaomi_qr": {
+        "title": "Scanner le QR Code Xiaomi",
+        "description": "Scannez ce QR Code avec l'application Xiaomi Home / Mi Fitness sur votre téléphone (ou touchez **[Ouvrir la connexion Xiaomi]({login_url})** sur cet appareil) puis confirmez :\n\n![Xiaomi QR Code]({qr_url})",
+        "data": {
+          "alias": "Nom / Alias (optionnel)",
+          "region": "Région serveur",
+          "scan_interval": "Intervalle de mise à jour (minutes)",
+          "backfill_days": "Historique biométrique à télécharger"
+        }
+      },
+      "xiaomi_email": {
+        "title": "Connexion Compte Xiaomi",
+        "description": "Saisissez vos identifiants Xiaomi (Mi ID / E-mail et mot de passe).",
+        "data": {
+          "alias": "Nom / Alias (optionnel)",
+          "email": "Xiaomi ID / E-mail",
+          "password": "Mot de passe",
+          "region": "Région serveur",
+          "scan_interval": "Intervalle de mise à jour (minutes)",
+          "backfill_days": "Historique biométrique à télécharger"
+        }
+      },
+      "xiaomi_token": {
+        "title": "Jeton manuel Xiaomi",
+        "description": "Collez votre User ID, Service Token et clé ssecurity.",
+        "data": {
+          "alias": "Nom / Alias (optionnel)",
+          "user_id": "User ID",
+          "app_token": "Service Token",
+          "ssecurity": "ssecurity",
+          "region": "Région serveur",
+          "scan_interval": "Intervalle de mise à jour (minutes)",
+          "backfill_days": "Historique biométrique à télécharger"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Actualisation de la session...",
+        "description": "Finalisez la connexion dans l'onglet ouvert automatiquement."
+      }
+    },
+    "progress": {
+      "wait_qr": "En attente de confirmation du QR Code sur votre téléphone..."
+    },
+    "error": {
+      "invalid_auth": "Identifiants ou jeton invalides/expirés.",
+      "cannot_connect": "Impossible de joindre le serveur.",
+      "xiaomi_2fa": "Xiaomi exige une vérification 2FA/Captcha. Utilisez la connexion par QR Code ou le Jeton manuel.",
+      "invalid_mfa": "Code de vérification invalide ou expiré.",
+      "garmin_mfa_required": "Garmin requiert l'authentification à deux facteurs.",
+      "unknown": "Erreur inattendue lors de l'authentification."
+    },
+    "abort": {
+      "already_configured": "Ce compte est déjà configuré.",
+      "missing_token_helper": "Identifiants non reçus. Veuillez réessayer.",
+      "reauth_successful": "Authentification mise à jour avec succès.",
+      "invalid_auth": "Identifiants ou jeton invalides/expirés.",
+      "cannot_connect": "Impossible de joindre le serveur.",
+      "qr_timeout": "QR Code expiré ou non confirmé à temps. Veuillez réessayer."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Paramètres WearableSync (Zepp)",
+        "description": "Fournisseur : **{provider}** • Serveur actif : **{host}**.",
+        "data": {
+          "alias": "Nom / Alias (optionnel)",
+          "user_id": "User ID",
+          "app_token": "App Token",
+          "scan_interval": "Intervalle de mise à jour (minutes)",
+          "backfill_days": "Historique biométrique à télécharger"
+        }
+      },
+      "init_xiaomi": {
+        "title": "Paramètres WearableSync (Xiaomi)",
+        "description": "Fournisseur : **{provider}** • Serveur actif : **{host}**.",
+        "data": {
+          "alias": "Nom / Alias (optionnel)",
+          "user_id": "User ID",
+          "app_token": "Service Token",
+          "ssecurity": "ssecurity",
+          "region": "Région serveur",
+          "scan_interval": "Intervalle de mise à jour (minutes)",
+          "backfill_days": "Historique biométrique à télécharger"
+        }
+      },
+      "init_garmin": {
+        "title": "Paramètres WearableSync (Garmin)",
+        "description": "Fournisseur : **{provider}** • Compte : **{uid}**.",
+        "data": {
+          "alias": "Nom / Alias (optionnel)",
+          "scan_interval": "Intervalle de mise à jour (minutes)",
+          "backfill_days": "Historique biométrique à télécharger"
+        }
+      }
+    }
+  }
+}
