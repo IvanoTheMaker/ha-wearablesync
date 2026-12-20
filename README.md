@@ -1,7 +1,7 @@
 # ⚡ WearableSync (Unofficial)
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
-[![GitHub Release](https://img.shields.io/github/v/release/YOUR_GITHUB_USER/ha-wearablesync?style=for-the-badge&color=10B981)](https://github.com/YOUR_GITHUB_USER/ha-wearablesync/releases)
+[![GitHub Release](https://img.shields.io/github/v/release/IvanoTheMaker/ha-wearablesync?style=for-the-badge&color=10B981)](https://github.com/IvanoTheMaker/ha-wearablesync/releases)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg?style=for-the-badge)](https://www.gnu.org/licenses/agpl-3.0)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.1%2B-blueviolet?style=for-the-badge&logo=home-assistant)](https://www.home-assistant.io/)
 
@@ -157,7 +157,7 @@ Created automatically when an Amazfit, Garmin Index, or Xiaomi scale is present:
 2. In Home Assistant, navigate to **HACS → Integrations**.
 3. Click the **3 dots** in the top right corner and choose **Custom repositories**.
 4. Enter the repository URL:
-   https://github.com/YOUR_GITHUB_USER/ha-wearablesync
+   https://github.com/IvanoTheMaker/ha-wearablesync
 5. Select category: Integration, then click Add.
 6. Find WearableSync in the list and click Download.
 7. Restart Home Assistant.
@@ -185,7 +185,7 @@ Created automatically when an Amazfit, Garmin Index, or Xiaomi scale is present:
 
 ## 📊 Companion Frontend Cards
 
-WearableSync includes a modular, 6-card custom Lovelace bundle: **[wearablesync-cards](https://github.com/YOUR_GITHUB_USER/wearablesync-cards)**.
+WearableSync includes a modular, 6-card custom Lovelace bundle: **[wearablesync-cards](https://github.com/IvanoTheMaker/wearablesync-cards)**.
 
 - **Overview Summary Card** (Adaptive KPIs, ring progress, dynamic brand header)
 - **Biometrics & Sleep Card** (Steps, sleep stages hypnogram, HR/respiration curves, HybridCharge/Body Battery)
