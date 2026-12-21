@@ -4,6 +4,10 @@
   "codeowners": [
     "@IvanoTheMaker"
   ],
+  "categories": [
+    "health",
+    "sensor"
+  ],
   "config_flow": true,
   "dependencies": [
     "http"
