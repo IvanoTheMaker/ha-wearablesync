@@ -4,6 +4,7 @@
 [![GitHub Release](https://img.shields.io/github/v/release/IvanoTheMaker/ha-wearablesync?style=for-the-badge&color=10B981)](https://github.com/IvanoTheMaker/ha-wearablesync/releases)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg?style=for-the-badge)](https://www.gnu.org/licenses/agpl-3.0)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.1%2B-blueviolet?style=for-the-badge&logo=home-assistant)](https://www.home-assistant.io/)
+<a href="https://www.buymeacoffee.com/ivanomemins" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
 
 **WearableSync** is an advanced, high-performance, and unified Home Assistant integration designed to sync daily biometrics, detailed sleep analytics, full body composition, and workout telemetry across multiple wearable ecosystems into local SQLite databases.
 
