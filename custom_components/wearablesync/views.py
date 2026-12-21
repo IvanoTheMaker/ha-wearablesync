@@ -271,6 +271,7 @@ class WearableSyncWorkoutDetailView(HomeAssistantView):
             or w_raw.get("strengthScores")
             or w_raw.get("strength_training_group")
             or d_raw.get("strengthAssess")
+            or d_raw.get("strengthAssess")
         ):
             data["strength"] = await hass.async_add_executor_job(
                 decode_strength_data, w_raw, d_raw, dur_s

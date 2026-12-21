@@ -756,6 +756,19 @@ class GarminProvider(WearableProvider):
                 )
         except Exception:  # noqa: BLE001
             pass
+        
+        try:
+            a_type = str(
+                ((det.get("summaryDTO") or {}).get("activityType") or {}).get("typeKey") or ""
+            ).lower()
+            if not a_type or any(
+                k in a_type for k in ("strength", "hiit", "cardio", "fitness", "cross", "training", "gym")
+            ):
+                es_res = api.get_activity_exercise_sets(trackid)
+                if isinstance(es_res, dict) and es_res.get("exerciseSets"):
+                    det["exerciseSets"] = es_res["exerciseSets"]
+        except Exception:  # noqa: BLE001
+            pass
 
         self._persist_token_if_rotated()
         return points, laps, zones, det

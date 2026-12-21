@@ -593,6 +593,42 @@ def _get_zeppos_catalog() -> dict[int, dict[str, Any]]:
     _ZEPPOS_CACHE = cat
     return cat
 
+_GARMIN_CATEGORY_MUSCLES: dict[str, tuple[list[str], list[str]]] = {
+    "BENCH_PRESS": (["chest"], ["triceps", "front_delts"]),
+    "PUSH_UP": (["chest"], ["triceps", "front_delts", "abs"]),
+    "FLYE": (["chest"], ["front_delts"]),
+    "PULL_UP": (["lats", "upper_back"], ["biceps", "forearms"]),
+    "ROW": (["lats", "upper_back"], ["biceps", "rear_delts", "lower_back"]),
+    "LAT_PULLDOWN": (["lats"], ["biceps", "upper_back"]),
+    "DEADLIFT": (["lower_back", "glutes", "hamstrings"], ["quads", "forearms", "upper_back"]),
+    "HYPEREXTENSION": (["lower_back"], ["glutes", "hamstrings"]),
+    "SHRUG": (["upper_back"], ["forearms"]),
+    "SQUAT": (["quads", "glutes"], ["hamstrings", "lower_back", "abs"]),
+    "LUNGE": (["quads", "glutes"], ["hamstrings", "calves"]),
+    "LEG_CURL": (["hamstrings"], ["calves"]),
+    "LEG_PRESS": (["quads", "glutes"], ["hamstrings"]),
+    "CALF_RAISE": (["calves"], []),
+    "HIP_RAISE": (["glutes"], ["hamstrings", "lower_back"]),
+    "HIP_SWING": (["glutes", "hamstrings"], ["lower_back", "abs"]),
+    "HIP_STABILITY": (["glutes"], ["abs", "lower_back"]),
+    "SHOULDER_PRESS": (["front_delts"], ["triceps", "upper_back"]),
+    "LATERAL_RAISE": (["front_delts", "rear_delts"], ["upper_back"]),
+    "SHOULDER_STABILITY": (["front_delts", "rear_delts"], ["upper_back"]),
+    "CURL": (["biceps"], ["forearms"]),
+    "TRICEPS_EXTENSION": (["triceps"], []),
+    "CARRY": (["forearms", "upper_back"], ["abs", "obliques"]),
+    "CRUNCH": (["abs"], ["obliques"]),
+    "SIT_UP": (["abs"], ["obliques"]),
+    "PLANK": (["abs", "obliques"], ["lower_back", "front_delts"]),
+    "CORE": (["abs", "obliques"], ["lower_back"]),
+    "LEG_RAISE": (["abs"], ["quads"]),
+    "CHOP": (["obliques", "abs"], ["front_delts"]),
+    "OLYMPIC_LIFT": (["quads", "glutes", "upper_back"], ["hamstrings", "lower_back", "front_delts"]),
+    "TOTAL_BODY": (["quads", "glutes", "chest", "lats"], ["abs", "front_delts"]),
+    "CARDIO": (["quads", "calves"], ["glutes", "abs"]),
+    "PLYO": (["quads", "calves", "glutes"], ["hamstrings"]),
+}
+
 
 def decode_strength_data(
     w_raw: dict[str, Any], d_raw: dict[str, Any], total_dur_s: int = 0
@@ -667,6 +703,48 @@ def decode_strength_data(
                     })
         except (ValueError, TypeError):
             pass
+    
+    if not sets and isinstance(d_raw.get("exerciseSets"), list):
+        garmin_rest_s = 0
+        set_counter = 0
+        for item in d_raw["exerciseSets"]:
+            if not isinstance(item, dict):
+                continue
+            set_type = str(item.get("setType") or "ACTIVE").upper()
+            dur_s = int(round(float(item.get("duration") or 0)))
+            if set_type == "REST":
+                garmin_rest_s += dur_s
+                continue
+            ex_list = item.get("exercises") or []
+            ex_info = ex_list[0] if ex_list and isinstance(ex_list[0], dict) else {}
+            cat = str(ex_info.get("category") or item.get("category") or "").upper()
+            sub = str(ex_info.get("name") or ex_info.get("subCategory") or "").upper()
+            if cat in _GARMIN_CATEGORY_MUSCLES:
+                p_list, s_list = _GARMIN_CATEGORY_MUSCLES[cat]
+                primary_muscles.update(p_list)
+                secondary_muscles.update(s_list)
+            raw_label = sub or cat or "Strength Set"
+            ex_name = raw_label.replace("_", " ").title()
+            reps = int(item.get("repetitionCount") or 0)
+            raw_w = item.get("weight")
+            weight_kg: float | None = None
+            if raw_w is not None and float(raw_w) > 0:
+                wf = float(raw_w)
+                weight_kg = round(wf / 1000.0, 1) if wf > 500 else round(wf, 1)
+            set_counter += 1
+            sets.append({
+                "set": set_counter,
+                "action_id": set_counter,
+                "exercise": ex_name,
+                "reps": reps,
+                "weight_kg": weight_kg,
+                "volume_kg": round(reps * weight_kg, 1) if weight_kg and reps > 0 else 0.0,
+                "duration_s": dur_s or None,
+                "rest_s": 0,
+                "avg_hr": None,
+            })
+        if sets and garmin_rest_s > 0:
+            sets[-1]["rest_s"] = garmin_rest_s
 
     secondary_muscles -= primary_muscles
 

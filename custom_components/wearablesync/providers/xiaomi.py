@@ -4,10 +4,13 @@ from __future__ import annotations
 import asyncio
 import base64
 from datetime import datetime, timedelta, timezone
+import gzip
 import hashlib
 import json
 import logging
+import math
 import os
+import struct
 import time
 from typing import Any
 import urllib.parse
@@ -46,6 +49,7 @@ _LOGGER = logging.getLogger(__name__)
 
 _XIAOMI_UA = "Android-13-1.0.0-Xiaomi-APP-com.xiaomi.wearable"
 _XIAOMI_HOME_UA = "Android-7.1.1-1.0.0-ONEPLUS A3010-136-Xiaomi-APP-com.xiaomi.smarthome"
+_FDS_AES_IV = b"1234567887654321"
 
 _XIAOMI_SLEEP_MAP: dict[int, int] = {
     1: 7,  # Veglia (awake)
@@ -83,6 +87,144 @@ XIAOMI_SPORT_TYPE_MAP: dict[str, int] = {
     "tennis": 66,
     "padel": 115,
 }
+
+
+def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371000.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1 - a)))
+
+
+def _b64u_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64u_decode(text: str) -> bytes:
+    s = text.strip().strip('"')
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def _aes_decrypt_fds(object_key_b64: str, raw_text: str) -> bytes | None:
+    """Decifra un file FDS di Mi Fitness (AES-128-CBC + PKCS7, IV fisso)."""
+    try:
+        from cryptography.hazmat.primitives import padding as sym_padding
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+        key = _b64u_decode(object_key_b64)
+        ct = _b64u_decode(raw_text)
+        dec = Cipher(algorithms.AES(key), modes.CBC(_FDS_AES_IV)).decryptor()
+        padded = dec.update(ct) + dec.finalize()
+        unpadder = sym_padding.PKCS7(128).unpadder()
+        pt = unpadder.update(padded) + unpadder.finalize()
+        if pt[:2] == b"\x1f\x8b":
+            pt = gzip.decompress(pt)
+        return pt
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Xiaomi FDS AES decrypt error: %s", err)
+        return None
+
+
+def _gen_fds_suffix(sid: str, ts_sec: int, tz_in_15m: int, proto_type: int, file_type: int) -> str:
+    """Costruisce il suffix FDS secondo FitnessFDSUploader + FitnessDataId.genDataTypeByte()."""
+    data_type_byte = ((1 << 7) + ((proto_type & 0x1F) << 2) + (file_type & 0x03)) & 0xFF
+    tz_clamped = max(-128, min(127, int(tz_in_15m)))
+    key_bytes = struct.pack("<IbB", int(ts_sec) & 0xFFFFFFFF, tz_clamped, data_type_byte)
+    sid_hash = _b64u_encode(hashlib.sha1(sid.encode("utf-8")).digest())
+    return f"{_b64u_encode(key_bytes)}_{sid_hash}"
+
+
+def _parse_xiaomi_metrics_bin(pt: bytes, start_ts: int) -> dict[int, int]:
+    """Estrae {offset_sec: bpm} dal file binario metriche (fileType=0)."""
+    hr_map: dict[int, int] = {}
+    rec_start = 30
+    if len(pt) <= rec_start + 8:
+        return hr_map
+    if (len(pt) - rec_start) % 8 != 0:
+        # Cerca l'offset del header se leggermente diverso su altri modelli
+        target = struct.pack("<I", int(start_ts) & 0xFFFFFFFF)
+        pos = pt.find(target, 12, 64)
+        if pos >= 0 and (len(pt) - (pos + 10)) % 8 == 0:
+            rec_start = pos + 10
+        else:
+            return hr_map
+
+    n_rec = (len(pt) - rec_start) // 8
+    for idx in range(n_rec):
+        off = rec_start + idx * 8
+        bpm = pt[off + 2]
+        if 35 <= bpm <= 220:
+            hr_map[idx] = int(bpm)
+    return hr_map
+
+
+def _parse_xiaomi_gps_bin(
+    pt: bytes, start_ts: int, hr_map: dict[int, int]
+) -> list[dict[str, Any]]:
+    """Estrae punti GPS completi dal file binario traccia (fileType=2: 9B header + 18B/punto)."""
+    hdr_size = 9
+    if len(pt) < hdr_size + 18 or (len(pt) - hdr_size) % 18 != 0:
+        return []
+
+    raw_pts: list[tuple[int, float, float]] = []
+    n_rec = (len(pt) - hdr_size) // 18
+    for idx in range(n_rec):
+        off = hdr_size + idx * 18
+        r_ts, lon, lat, _acc, _extra = struct.unpack_from("<IfffH", pt, off)
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+            continue
+        if abs(lat) < 0.001 and abs(lon) < 0.001:
+            continue
+        t_sec = max(0, int(r_ts) - int(start_ts)) if r_ts >= start_ts else idx
+        raw_pts.append((t_sec, lat, lon))
+
+    if not raw_pts:
+        return []
+
+    cum_dist = [0.0]
+    for i in range(1, len(raw_pts)):
+        d = _haversine_m(raw_pts[i - 1][1], raw_pts[i - 1][2], raw_pts[i][1], raw_pts[i][2])
+        dt = max(1, raw_pts[i][0] - raw_pts[i - 1][0])
+        if d / dt > 60.0:
+            d = 0.0
+        cum_dist.append(cum_dist[-1] + d)
+
+    points: list[dict[str, Any]] = []
+    n = len(raw_pts)
+    jl = 0
+    jr = 0
+    for i in range(n):
+        ti, lat, lon = raw_pts[i]
+        while jl < i and ti - raw_pts[jl][0] > 4:
+            jl += 1
+        while jr + 1 < n and raw_pts[jr + 1][0] - ti <= 4:
+            jr += 1
+        dt_w = raw_pts[jr][0] - raw_pts[jl][0]
+        dd_w = cum_dist[jr] - cum_dist[jl]
+        spd_ms = dd_w / dt_w if dt_w > 0 else 0.0
+        spd_kmh = round(spd_ms * 3.6, 2)
+        pace_min_km = round(1000.0 / (spd_ms * 60.0), 2) if spd_ms > 0.35 else None
+
+        hr_val = hr_map.get(ti)
+        if hr_val is None and hr_map:
+            near = min(hr_map.keys(), key=lambda k: abs(k - ti))
+            if abs(near - ti) <= 3:
+                hr_val = hr_map[near]
+
+        points.append(
+            {
+                "lat": round(lat, 7),
+                "lon": round(lon, 7),
+                "t": ti,
+                "d": round(cum_dist[i], 1),
+                "spd": spd_kmh,
+                "pace": pace_min_km,
+                "hr": hr_val,
+                "alt": None,
+            }
+        )
+    return points
 
 
 def _rc4_crypt(key_bytes: bytes, data: bytes) -> bytes:
@@ -160,7 +302,6 @@ async def _follow_location_for_tokens(
     jar: aiohttp.CookieJar,
     location: str,
 ) -> tuple[str, str]:
-    """Segue il redirect di login Xiaomi ed estrae serviceToken e passToken dai cookie."""
     service_token = ""
     pass_token = ""
     async with session.get(
@@ -182,7 +323,6 @@ async def _follow_location_for_tokens(
 async def async_login_xiaomi(
     hass: HomeAssistant, username: str, password: str
 ) -> dict[str, str]:
-    """Login su account.xiaomi.com per sid=miothealth."""
     dev_id = "wb_" + os.urandom(8).hex()
     headers = {"User-Agent": _XIAOMI_UA, "Accept": "*/*"}
     jar = aiohttp.CookieJar(unsafe=True)
@@ -240,7 +380,6 @@ async def async_login_xiaomi(
 
 
 async def async_xiaomi_qr_start(hass: HomeAssistant) -> dict[str, Any]:
-    """Richiede a Xiaomi il QR Code e l'URL di long-polling per sid=miothealth."""
     dev_id = "wb_" + os.urandom(8).hex()
     headers = {"User-Agent": _XIAOMI_UA, "Accept": "*/*"}
     jar = aiohttp.CookieJar(unsafe=True)
@@ -284,7 +423,6 @@ async def async_xiaomi_qr_start(hass: HomeAssistant) -> dict[str, Any]:
 async def async_xiaomi_qr_poll(
     hass: HomeAssistant, qr_state: dict[str, Any], timeout_s: int = 180
 ) -> dict[str, str]:
-    """Attende la scansione/conferma del QR Code e restituisce token + passToken."""
     headers = {"User-Agent": _XIAOMI_UA, "Accept": "*/*"}
     jar = aiohttp.CookieJar(unsafe=True)
     jar.update_cookies({"deviceId": qr_state["dev_id"], "sdkVersion": "accountsdk-18.8.15"})
@@ -328,7 +466,6 @@ async def async_xiaomi_qr_poll(
 async def async_refresh_xiaomi_with_passtoken(
     hass: HomeAssistant, uid: str, pass_token: str, sid: str = "miothealth"
 ) -> dict[str, str]:
-    """Rinnova o genera serviceToken e ssecurity per un qualsiasi sid usando il passToken."""
     if not uid or not pass_token:
         raise ValueError("invalid_auth")
     dev_id = "wb_" + os.urandom(8).hex()
@@ -373,7 +510,6 @@ async def async_fetch_xiaomi_device_info(
     pass_token: str,
     watch_sids: set[str],
 ) -> dict[str, Any]:
-    """Legge nome ufficiale e firmware dello smartwatch/bilancia da api.io.mi.com tramite passToken."""
     if not pass_token or not uid:
         return {}
     try:
@@ -442,16 +578,19 @@ async def async_xiaomi_request(
     path: str,
     data_obj: dict[str, Any] | None = None,
     method: str = "POST",
+    sign_path: str | None = None,
 ) -> tuple[dict[str, Any] | None, int]:
-    """Esegue chiamata firmata e cifrata RC4 verso hlth.io.mi.com (supporta GET e POST)."""
+    """Esegue chiamata firmata e cifrata RC4 verso hlth.io.mi.com (supporta GET/POST e sign_path custom)."""
     session = async_get_clientsession(hass)
     is_get = method.upper() == "GET"
+    sig_p = sign_path or path
     enc_params, snonce, _ = _encrypt_params(
-        "GET" if is_get else "POST", path, ssecurity, data_obj or {}
+        "GET" if is_get else "POST", sig_p, ssecurity, data_obj or {}
     )
     headers = {
         "User-Agent": _XIAOMI_UA,
         "x-xiaomi-protocal-flag-cli": "PROTOCAL-HTTP2",
+        "MIOT-ENCRYPT-ALGORITHM": "ENCRYPT-RC4",
         "Accept-Encoding": "identity",
         "Content-Type": "application/x-www-form-urlencoded",
         "Cookie": f"userId={uid}; serviceToken={service_token}; YetAnotherServiceToken={service_token}",
@@ -494,7 +633,6 @@ async def async_discover_xiaomi_host(
     ssecurity: str,
     preferred_region: str | None = None,
 ) -> tuple[str | None, str | None, str | None]:
-    """Individua l'host regionale Xiaomi Mi Fitness valido."""
     regions = [preferred_region] if preferred_region in XIAOMI_HOSTS else list(XIAOMI_HOSTS.keys())
     now_ts = int(time.time())
 
@@ -555,7 +693,7 @@ def _ts_to_hhmm(ts_val: Any) -> str | None:
 
 
 class XiaomiProvider(WearableProvider):
-    """Connettore cloud Xiaomi Mi Fitness (hlth.io.mi.com + api.io.mi.com)."""
+    """Connettore cloud Xiaomi Mi Fitness (hlth.io.mi.com + api.io.mi.com + FDS GPS/HR)."""
 
     provider_id = PROVIDER_XIAOMI
     brand_name = "Xiaomi (Mi Fitness)"
@@ -643,19 +781,30 @@ class XiaomiProvider(WearableProvider):
         return res
 
     async def _get(
-        self, path: str, payload: dict[str, Any] | None = None, retry_auth: bool = True
+        self,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        retry_auth: bool = True,
+        sign_path: str | None = None,
     ) -> dict[str, Any] | None:
         res, status = await async_xiaomi_request(
-            self.hass, self.host, self.uid, self.service_token, self.ssecurity, path, payload, method="GET"
+            self.hass,
+            self.host,
+            self.uid,
+            self.service_token,
+            self.ssecurity,
+            path,
+            payload,
+            method="GET",
+            sign_path=sign_path,
         )
         if status in (401, 403):
             if retry_auth and await self._try_auto_relogin():
-                return await self._get(path, payload, retry_auth=False)
+                return await self._get(path, payload, retry_auth=False, sign_path=sign_path)
             raise ProviderAuthError(f"Xiaomi HTTP {status}")
         return res
 
     async def _fetch_fitness_items(self, start_ts: int, end_ts: int) -> list[dict[str, Any]]:
-        """Scarica tutte le pagine di get_fitness_data_by_time usando next_key."""
         all_items: list[dict[str, Any]] = []
         next_key = ""
         for _ in range(25):
@@ -675,14 +824,93 @@ class XiaomiProvider(WearableProvider):
         return all_items
 
     async def _fetch_sport_records(self) -> list[dict[str, Any]]:
-        """Scarica la cronologia allenamenti da get_sport_records_by_watermark."""
-        try:
-            res = await self._get("/app/v1/data/get_sport_records_by_watermark", {"watermark": 0})
-            if isinstance(res, dict):
-                return (res.get("result") or {}).get("sport_records") or []
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Xiaomi get_sport_records_by_watermark: %s", err)
-        return []
+        """Scarica tutta la cronologia allenamenti paginando next_key / watermark."""
+        all_recs: list[dict[str, Any]] = []
+        seen: set[tuple[str, str, int]] = set()
+        wm: Any = 0
+        next_key = ""
+        for _ in range(30):
+            payload: dict[str, Any] = {"watermark": wm}
+            if next_key:
+                payload["next_key"] = next_key
+            try:
+                res = await self._get("/app/v1/data/get_sport_records_by_watermark", payload)
+            except ProviderAuthError:
+                raise
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Xiaomi get_sport_records_by_watermark: %s", err)
+                break
+            if not isinstance(res, dict):
+                break
+            r_obj = res.get("result") or {}
+            recs = r_obj.get("sport_records") or []
+            added = 0
+            for r in recs:
+                r_id = (str(r.get("sid") or ""), str(r.get("key") or ""), int(r.get("time") or 0))
+                if r_id not in seen:
+                    seen.add(r_id)
+                    all_recs.append(r)
+                    added += 1
+            if not r_obj.get("has_more") or added == 0:
+                break
+            nk = str(r_obj.get("next_key") or "").strip()
+            new_wm = r_obj.get("watermark")
+            if nk and nk != next_key:
+                next_key = nk
+            elif new_wm is not None and new_wm != wm:
+                wm = new_wm
+                next_key = ""
+            else:
+                break
+            await asyncio.sleep(0.15)
+        return all_recs
+
+    async def _fetch_fds_sport_files(
+        self, sid: str, start_ts: int, tz_in_15m: int, proto_type: int
+    ) -> tuple[bytes | None, bytes | None]:
+        """Scarica e decifra i file binari FDS (fileType=0 metriche/HR, fileType=2 traccia GPS)."""
+        suf_metrics = _gen_fds_suffix(sid, start_ts, tz_in_15m, proto_type, 0)
+        suf_gps = _gen_fds_suffix(sid, start_ts, tz_in_15m, proto_type, 2)
+        payload = {
+            "did": sid,
+            "items": [
+                {"timestamp": start_ts, "suffix": suf_metrics},
+                {"timestamp": start_ts, "suffix": suf_gps},
+            ],
+        }
+        resp = await self._get(
+            "/healthapp/service/gen_download_url",
+            payload,
+            sign_path="/service/gen_download_url",
+        )
+        res_map = (resp or {}).get("result") or {}
+        if not isinstance(res_map, dict):
+            return None, None
+
+        session = async_get_clientsession(self.hass)
+
+        async def _dl(key_name: str) -> bytes | None:
+            info = res_map.get(key_name) or {}
+            url = info.get("url")
+            obj_key = info.get("obj_key") or info.get("object_key") or ""
+            if not url or not obj_key:
+                return None
+            try:
+                async with session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as r:
+                    if r.status != 200:
+                        return None
+                    raw_txt = await r.text()
+                    return await self.hass.async_add_executor_job(
+                        _aes_decrypt_fds, obj_key, raw_txt
+                    )
+            except (aiohttp.ClientError, TimeoutError):
+                return None
+
+        metrics_bytes, gps_bytes = await asyncio.gather(
+            _dl(f"{suf_metrics}_{start_ts}"),
+            _dl(f"{suf_gps}_{start_ts}"),
+        )
+        return metrics_bytes, gps_bytes
 
     async def async_detect_devices_and_capabilities(
         self, force: bool = False
@@ -758,7 +986,6 @@ class XiaomiProvider(WearableProvider):
     def _normalize_items(
         self, items: list[dict[str, Any]]
     ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
-        """Normalizza passi, sonno con ipnogramma e battito, stress, spo2, resting_hr, vitality e peso da Xiaomi."""
         by_date: dict[str, dict[str, Any]] = {}
         weight_items: list[dict[str, Any]] = []
         seen_weights: set[int] = set()
@@ -942,7 +1169,6 @@ class XiaomiProvider(WearableProvider):
         return by_date, weight_items
 
     def _normalize_workouts(self, sport_records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Normalizza gli allenamenti di Mi Fitness per il database di WearableSync."""
         out: list[dict[str, Any]] = []
         for r in sport_records:
             raw_v = r.get("value")
@@ -969,7 +1195,7 @@ class XiaomiProvider(WearableProvider):
 
             title = key.replace("_", " ").title()
             if "manually" in sid_str:
-                title = f"{title} (Manuale)"
+                title = f"{title} (Manual)"
 
             out.append(
                 {
@@ -987,10 +1213,16 @@ class XiaomiProvider(WearableProvider):
                     "total_step": int(val.get("steps") or 0),
                     "avg_cadence": int(val.get("avg_cadence") or 0),
                     "max_cadence": int(val.get("max_cadence") or 0),
-                    "stride_cm": int(val.get("avg_stride") or 0) or None,
+                    "avg_stride_length": int(val.get("avg_stride") or 0) or None,
                     "sport_title": title,
                     "source": "xiaomi.mi_fitness",
-                    "raw_json": json.dumps({**r, "_parsed_value": val}, ensure_ascii=False),
+                    "_xi_sid": sid_str,
+                    "_xi_start_time": start_t,
+                    "_xi_tz15": int(round(int(r.get("zone_offset") or 0) / 900))
+                    if r.get("zone_offset") is not None
+                    else int(val.get("timezone") or 0),
+                    "_xi_proto_type": int(val.get("proto_type") or 0),
+                    "_parsed_value": val,
                 }
             )
         out.sort(key=lambda x: int(x["end_time"]), reverse=True)
@@ -1041,7 +1273,7 @@ class XiaomiProvider(WearableProvider):
     async def async_fetch_workout_detail(
         self, trackid: str, source: str = "", heart_range: str = ""
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]] | None:
-        """Decodifica il dettaglio di un allenamento Xiaomi con le 5 zone cardio."""
+        """Scarica e decifra traccia GPS + battito da FDS e le 5 zone cardio Xiaomi."""
         workout_full = await self.hass.async_add_executor_job(self.db.get_workout_full, trackid)
         if not workout_full:
             return None
@@ -1054,6 +1286,7 @@ class XiaomiProvider(WearableProvider):
             except Exception:  # noqa: BLE001
                 val = {}
 
+        # 1. Zone cardio (5 zone Xiaomi)
         zone_specs = [
             ("Riscaldamento", "#38bdf8", "hrm_warm_up_duration"),
             ("Brucia grassi", "#10b981", "hrm_fat_burning_duration"),
@@ -1079,8 +1312,53 @@ class XiaomiProvider(WearableProvider):
                 }
             )
 
+        # 2. Download & decifratura file binari FDS (HR + GPS) se non e' un inserimento manuale
         points: list[dict[str, Any]] = []
         laps: list[dict[str, Any]] = []
+        sid = str(w_raw.get("_xi_sid") or "")
+        start_ts = int(w_raw.get("_xi_start_time") or val.get("start_time") or val.get("time") or 0)
+        tz15 = int(w_raw.get("_xi_tz15") or val.get("timezone") or 0)
+        proto_type = int(w_raw.get("_xi_proto_type") or val.get("proto_type") or 0)
+
+        if sid and "manually" not in sid and start_ts > 0 and proto_type > 0:
+            try:
+                metrics_bin, gps_bin = await self._fetch_fds_sport_files(
+                    sid, start_ts, tz15, proto_type
+                )
+                hr_map = _parse_xiaomi_metrics_bin(metrics_bin, start_ts) if metrics_bin else {}
+                if gps_bin:
+                    points = _parse_xiaomi_gps_bin(gps_bin, start_ts, hr_map)
+            except ProviderAuthError:
+                raise
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Xiaomi FDS download/parse failed for %s: %s", trackid, err)
+
+        # 3. Split automatici per km dai punti GPS
+        if points:
+            next_km = 1000.0
+            km_idx = 1
+            prev_t = 0
+            km_hrs: list[int] = []
+            for p in points:
+                if p.get("hr") is not None:
+                    km_hrs.append(int(p["hr"]))
+                if p["d"] >= next_km:
+                    sec = max(1, p["t"] - prev_t)
+                    m_c, s_c = divmod(p["t"], 60)
+                    laps.append(
+                        {
+                            "km": km_idx,
+                            "seconds": sec,
+                            "avg_hr": round(sum(km_hrs) / len(km_hrs)) if km_hrs else None,
+                            "cum_sec": p["t"],
+                            "cum_str": f"{m_c:02d}:{s_c:02d}",
+                        }
+                    )
+                    prev_t = p["t"]
+                    km_hrs = []
+                    km_idx += 1
+                    next_km += 1000.0
+
         return points, laps, zones, val
 
     async def async_fetch_all_weight_records(self) -> list[dict[str, Any]]:
