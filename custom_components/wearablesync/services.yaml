@@ -1,0 +1,46 @@
+save_training_template:
+  name: Save Training Template
+  description: Creates or updates a workout training template on the wearable cloud (e.g. Zepp).
+  fields:
+    account:
+      name: Account ID
+      description: Specific account or device ID to target (optional, defaults to first available account).
+      example: "zepp_7033636806"
+      selector:
+        text:
+    template_id:
+      name: Template ID
+      description: Existing template ID to update (leave blank to create a new template).
+      example: "1797713739607369"
+      selector:
+        text:
+    title:
+      name: Title
+      description: Workout template title.
+      example: "Intervals 5x1000m"
+      selector:
+        text:
+    payload:
+      name: Payload
+      description: Training interval configuration tree (JSON dictionary).
+      required: true
+      selector:
+        object:
+
+delete_training_template:
+  name: Delete Training Template
+  description: Deletes a workout training template from the wearable cloud.
+  fields:
+    account:
+      name: Account ID
+      description: Specific account or device ID to target (optional, defaults to first available account).
+      example: "zepp_7033636806"
+      selector:
+        text:
+    template_id:
+      name: Template ID
+      description: Unique ID of the template to delete.
+      required: true
+      example: "1797713739607369"
+      selector:
+        text:
