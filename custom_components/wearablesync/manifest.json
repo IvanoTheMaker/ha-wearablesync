@@ -17,5 +17,5 @@
   "requirements": [
     "garminconnect>=0.2.30"
   ],
-  "version": "1.0.0-beta.2"
+  "version": "1.0.1"
 }
