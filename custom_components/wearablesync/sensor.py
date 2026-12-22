@@ -240,6 +240,12 @@ SENSORS: tuple[WearableSyncSensorDescription, ...] = (
         value_fn=lambda d: d.get("biometrics", {}).get("sleep_score"),
     ),
     WearableSyncSensorDescription(
+        key="sleep_hypopnea", name="Sleep hypopnea", native_unit_of_measurement="events/h",
+        state_class=SensorStateClass.MEASUREMENT, icon="mdi:weather-windy",
+        device_group="wearable", required_caps=(CAP_SLEEP,), zepp_only=True,
+        value_fn=lambda d: d.get("biometrics", {}).get("sleep_hypopnea"),
+    ),
+    WearableSyncSensorDescription(
         key="hrv_last", name="HRV last", native_unit_of_measurement="ms",
         state_class=SensorStateClass.MEASUREMENT, icon="mdi:sine-wave",
         device_group="wearable", required_caps=(CAP_HRV_RMSSD, CAP_HRV_SDNN),

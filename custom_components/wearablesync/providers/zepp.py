@@ -647,6 +647,18 @@ class ZeppProvider(WearableProvider):
                 d["spo2"] = int(extra["spo2"])
                 d["spo2_time"] = datetime.fromtimestamp(int(ts_sp) / 1000, tz=timezone.utc).astimezone(dt_util.DEFAULT_TIME_ZONE).strftime("%d/%m/%Y %H:%M")
 
+        for item in (payloads.get("odi") or {}).get("items", []) or []:
+            ov = item.get("value", {}) or {}
+            odi_raw = ov.get("odi")
+            d = _day(_ts_ms_to_local_date(item.get("timestamp")))
+            if d is not None and odi_raw is not None:
+                try:
+                    odi_val = float(odi_raw)
+                    if 0.0 <= odi_val <= 150.0:
+                        d["sleep_hypopnea"] = round(odi_val, 2)
+                except (TypeError, ValueError):
+                    pass
+        
         for item in (payloads.get("readiness") or {}).get("items", []) or []:
             rv = item.get("value", {}) or {}
             d = _day(_ts_ms_to_local_date(rv.get("startTime") or rv.get("timestamp") or item.get("timestamp")))
@@ -820,6 +832,8 @@ class ZeppProvider(WearableProvider):
             reqs["pai"] = f"/v2/users/me/events?eventType=PaiHealthInfo&from={s_ms}&to={e_ms}&limit=100"
         if CAP_SPO2 in caps:
             reqs["spo2"] = f"/v2/users/me/events?eventType=blood_oxygen&from={s_ms}&to={e_ms}&limit=100"
+        if CAP_SPO2 in caps or CAP_SLEEP in caps:
+            reqs["odi"] = f"/v2/users/me/events?eventType=blood_oxygen&subType=odi&from={s_ms}&to={e_ms}&limit=100"
         if CAP_READINESS in caps:
             reqs["readiness"] = f"/v2/users/me/events?eventType=readiness&subType=watch_score&from={s_ms}&to={e_ms}&limit=100"
         if CAP_SKIN_TEMP in caps:
