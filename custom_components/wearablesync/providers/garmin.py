@@ -254,6 +254,48 @@ class GarminProvider(WearableProvider):
                 raise ProviderAuthError(msg) from err
             raise
 
+    def _ensure_profile_pk_sync(self, api: Any) -> int | None:
+        if self._profile_pk:
+            return self._profile_pk
+        cached_pk = self.devices_info.get("garmin_profile_pk")
+        if cached_pk:
+            try:
+                self._profile_pk = int(cached_pk)
+                return self._profile_pk
+            except (TypeError, ValueError):
+                pass
+        for src in (
+            getattr(getattr(api, "garth", None), "profile", None),
+            getattr(api, "user_profile", None),
+        ):
+            if isinstance(src, dict):
+                pk = src.get("profileId") or src.get("userProfileId") or src.get("id")
+                if pk:
+                    try:
+                        self._profile_pk = int(pk)
+                        return self._profile_pk
+                    except (TypeError, ValueError):
+                        pass
+        try:
+            prof = api.get_user_profile() or {}
+            pk = prof.get("id") or prof.get("profileId") or prof.get("userProfileId")
+            if pk:
+                self._profile_pk = int(pk)
+                return self._profile_pk
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+    @staticmethod
+    def _is_supported_gear(g: dict[str, Any]) -> bool:
+        """Mantiene solo Scarpe e Bici (esclude componenti bici, sci, sup, ecc.)."""
+        g_type = str(g.get("gearTypeName") or "").lower()
+        if "component" in g_type:
+            return False
+        if g.get("gearTypePk") in (1, 2):
+            return True
+        return any(tok in g_type for tok in ("shoe", "bike", "cycling"))
+
     def _detect_sync(self) -> tuple[set[str], dict[str, Any]]:
         api = self._get_client_sync()
         devs_info = dict(self.devices_info)
@@ -275,13 +317,9 @@ class GarminProvider(WearableProvider):
         except Exception:  # noqa: BLE001
             pass
 
-        try:
-            prof = api.get_user_profile() or {}
-            pk = prof.get("profileId") or prof.get("userProfileId")
-            if pk:
-                self._profile_pk = int(pk)
-        except Exception:  # noqa: BLE001
-            pass
+        pk = self._ensure_profile_pk_sync(api)
+        if pk:
+            devs_info["garmin_profile_pk"] = pk
 
         today_str = dt_util.now().strftime("%Y-%m-%d")
         try:
@@ -290,8 +328,10 @@ class GarminProvider(WearableProvider):
         except Exception:  # noqa: BLE001
             pass
         try:
-            if self._profile_pk and (api.get_gear(self._profile_pk) or []):
-                caps.add(CAP_GEARS)
+            if pk:
+                gears = [g for g in (api.get_gear(pk) or []) if self._is_supported_gear(g)]
+                if gears:
+                    caps.add(CAP_GEARS)
         except Exception:  # noqa: BLE001
             pass
         try:
@@ -332,13 +372,17 @@ class GarminProvider(WearableProvider):
                 self.capabilities = set(json.loads(saved_caps))
             except (ValueError, TypeError):
                 pass
+        has_pk = False
         if saved_devs:
             try:
-                self.devices_info.update(json.loads(saved_devs))
+                parsed = json.loads(saved_devs)
+                if isinstance(parsed, dict):
+                    self.devices_info.update(parsed)
+                    has_pk = "garmin_profile_pk" in parsed
             except (ValueError, TypeError):
                 pass
 
-        if not force and saved_caps and last_chk:
+        if not force and saved_caps and last_chk and has_pk:
             try:
                 if time.time() - int(last_chk) < 86400:
                     return self.capabilities, self.devices_info
@@ -597,8 +641,11 @@ class GarminProvider(WearableProvider):
 
         gears_norm: list[dict[str, Any]] = []
         try:
-            if self._profile_pk:
-                for g in api.get_gear(self._profile_pk) or []:
+            pk = self._ensure_profile_pk_sync(api)
+            if pk:
+                for g in api.get_gear(pk) or []:
+                    if not self._is_supported_gear(g):
+                        continue
                     gid = str(g.get("uuid") or "")
                     if not gid:
                         continue
@@ -610,10 +657,16 @@ class GarminProvider(WearableProvider):
                         tot_cnt = int(gs.get("totalActivities") or 0)
                     except Exception:  # noqa: BLE001
                         pass
+                    make_model = " ".join(
+                        x for x in (g.get("gearMakeName"), g.get("gearModelName")) if x
+                    ).strip()
+                    brand_model = str(
+                        g.get("displayName") or g.get("customMakeModel") or make_model or "Garmin Gear"
+                    ).strip()
                     gears_norm.append(
                         {
                             "gearId": gid,
-                            "brandModel": g.get("displayName") or g.get("customMakeModel") or "Garmin Gear",
+                            "brandModel": brand_model,
                             "totalDistanceM": tot_m,
                             "totalCount": tot_cnt,
                             "targetDistanceM": float(g.get("maximumMeters") or 0),
@@ -622,6 +675,15 @@ class GarminProvider(WearableProvider):
                     )
         except Exception:  # noqa: BLE001
             pass
+
+        if gears_norm and workouts_norm:
+            for w in workouts_norm[:20]:
+                try:
+                    ag = api.get_activity_gear(w["trackid"]) or []
+                    if isinstance(ag, list) and ag and isinstance(ag[0], dict) and ag[0].get("uuid"):
+                        w["gearId"] = str(ag[0]["uuid"])
+                except Exception:  # noqa: BLE001
+                    pass
 
         weight_items: list[dict[str, Any]] = []
         try:
