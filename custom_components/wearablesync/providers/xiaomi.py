@@ -902,6 +902,23 @@ class XiaomiProvider(WearableProvider):
         _LOGGER.debug("Xiaomi sleep daily: %d righe, %d sessioni", len(rows), len(out))
         return out
 
+    async def _fetch_daily_resting_hr(self, start_ts: int, end_ts: int) -> list[dict[str, Any]]:
+        """Battito a riposo dal report giornaliero (campo avg_rhr)."""
+        rows = await self._fetch_pages(
+            "/app/v1/data/get_aggregated_fitness_data_by_time",
+            {
+                "tag": "daily_report", "key": "heart_rate", "reverse": True, "limit": 50,
+                "start_time": start_ts - 86400, "end_time": end_ts + 86400,
+            },
+        )
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            rhr = _json_dict(row.get("value")).get("avg_rhr")
+            if rhr and not row.get("deleted"):
+                out.append({"key": "resting_heart_rate", "time": row.get("time"), "value": {"bpm": rhr}})
+        _LOGGER.debug("Xiaomi resting HR daily: %d righe, %d valori", len(rows), len(out))
+        return out
+
     async def _fetch_fitness_items(self, start_ts: int, end_ts: int) -> list[dict[str, Any]]:
         window = {"start_time": start_ts, "end_time": end_ts}
         path = "/app/v1/data/get_fitness_data_by_time"
@@ -918,7 +935,8 @@ class XiaomiProvider(WearableProvider):
             len(items), sorted({str(x.get("key")) for x in items}), len(raw_sleep),
         )
         # il daily va per primo: a parità di durata prevalgono i record grezzi
-        return daily_sleep + [x for x in items + raw_sleep if not x.get("deleted")]
+        daily_rhr = await self._fetch_daily_resting_hr(start_ts, end_ts)
+        return daily_sleep + daily_rhr + [x for x in items + raw_sleep if not x.get("deleted")]
 
     async def _fetch_sport_records(self) -> list[dict[str, Any]]:
         """Scarica tutta la cronologia allenamenti paginando next_key / watermark."""
@@ -1353,7 +1371,7 @@ class XiaomiProvider(WearableProvider):
         e_ts = int(now.timestamp())
         failed_before = self._incomplete
         fit_items = await self._fetch_fitness_items(s_ts, e_ts)
-        times = [int(x.get("time") or 0) for x in fit_items if x.get("key") != "sleep"]
+        times = [int(x.get("time") or 0) for x in fit_items if x.get("key") not in ("sleep", "resting_heart_rate")]
         newest = min(max(times, default=0), e_ts)
         if newest > last and self._incomplete == failed_before:
             await self.hass.async_add_executor_job(self.db.set_meta, "xiaomi_last_data_ts", str(newest))
