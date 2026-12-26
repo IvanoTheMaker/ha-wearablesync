@@ -226,6 +226,8 @@ class WearableSyncWorkoutDetailView(HomeAssistantView):
         power_raw = decode_dt_value_series(d_raw.get("power_meter") or "")
         cad_raw = decode_gait_cadence(d_raw.get("gait") or "")
         stride_raw = compute_stride_series(speed_raw, cad_raw)
+        if not stride_raw and isinstance(d_raw.get("xiaomi_stride"), list):
+            stride_raw = [(int(p[0]), int(p[1])) for p in d_raw["xiaomi_stride"] if len(p) >= 2]
         alt_raw = [(p["t"], p["alt"]) for p in pts if p.get("alt") is not None]
 
         data["metrics"] = {

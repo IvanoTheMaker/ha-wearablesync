@@ -135,28 +135,63 @@ def _gen_fds_suffix(sid: str, ts_sec: int, tz_in_15m: int, proto_type: int, file
     return f"{_b64u_encode(key_bytes)}_{sid_hash}"
 
 
-def _parse_xiaomi_metrics_bin(pt: bytes, start_ts: int) -> dict[int, int]:
-    """Estrae {offset_sec: bpm} dal file binario metriche (fileType=0)."""
+def _parse_xiaomi_metrics_bin(
+    pt: bytes, start_ts: int
+) -> tuple[dict[int, int], dict[int, int], dict[int, int]]:
+    """Estrae (hr_map, cadence_map, stride_map) dal file binario metriche (fileType=0)."""
     hr_map: dict[int, int] = {}
-    rec_start = 30
-    if len(pt) <= rec_start + 8:
-        return hr_map
-    if (len(pt) - rec_start) % 8 != 0:
-        # Cerca l'offset del header se leggermente diverso su altri modelli
-        target = struct.pack("<I", int(start_ts) & 0xFFFFFFFF)
-        pos = pt.find(target, 12, 64)
-        if pos >= 0 and (len(pt) - (pos + 10)) % 8 == 0:
-            rec_start = pos + 10
-        else:
-            return hr_map
+    cad_map: dict[int, int] = {}
+    stride_map: dict[int, int] = {}
+    if len(pt) < 40:
+        return hr_map, cad_map, stride_map
 
-    n_rec = (len(pt) - rec_start) // 8
+    # Auto-allinea l'offset iniziale (29 o 30 byte a seconda del firmware/sport)
+    candidates = [30, 29, 28, 31, 32]
+    target = struct.pack("<I", int(start_ts) & 0xFFFFFFFF)
+    pos = pt.find(target, 12, 64)
+    if pos >= 0:
+        for delta in (8, 9, 10):
+            if pos + delta not in candidates:
+                candidates.insert(0, pos + delta)
+
+    best_start = 30
+    best_score = -1
+    for cand in candidates:
+        if cand < 20 or len(pt) < cand + 16:
+            continue
+        n_tot = (len(pt) - cand) // 8
+        step = max(1, n_tot // 40)
+        score = 0
+        for idx in range(0, n_tot, step):
+            off = cand + idx * 8
+            b_hr = pt[off + 1]
+            b_str = pt[off + 4]
+            b_cad = pt[off + 5]
+            if 40 <= b_hr <= 220:
+                score += 2
+            if b_str == 0 or 40 <= b_str <= 180:
+                score += 1
+            if b_cad == 0 or 50 <= b_cad <= 230:
+                score += 1
+        if (len(pt) - cand) % 8 == 0:
+            score += 3
+        if score > best_score:
+            best_score = score
+            best_start = cand
+
+    n_rec = (len(pt) - best_start) // 8
     for idx in range(n_rec):
-        off = rec_start + idx * 8
-        bpm = pt[off + 2]
+        off = best_start + idx * 8
+        bpm = pt[off + 1]
+        stride_cm = pt[off + 4]
+        cad = pt[off + 5]
         if 35 <= bpm <= 220:
             hr_map[idx] = int(bpm)
-    return hr_map
+        if 30 <= stride_cm <= 220:
+            stride_map[idx] = int(stride_cm)
+        if 40 <= cad <= 240:
+            cad_map[idx] = int(cad)
+    return hr_map, cad_map, stride_map
 
 
 def _parse_xiaomi_gps_bin(
@@ -660,6 +695,16 @@ async def async_discover_xiaomi_host(
     return None, None, "cannot_connect"
 
 
+def _json_dict(raw: Any) -> dict[str, Any]:
+    """Converte il campo value in dict; un record malformato viene ignorato."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return {}
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
 def _ts_to_local_date(ts_val: Any) -> str | None:
     try:
         t = int(ts_val)
@@ -804,24 +849,67 @@ class XiaomiProvider(WearableProvider):
             raise ProviderAuthError(f"Xiaomi HTTP {status}")
         return res
 
-    async def _fetch_fitness_items(self, start_ts: int, end_ts: int) -> list[dict[str, Any]]:
+    async def _fetch_pages(self, path: str, base: dict[str, Any]) -> list[dict[str, Any]]:
+        """Scarica tutte le pagine di un endpoint dati, segnalando errori e troncamenti."""
         all_items: list[dict[str, Any]] = []
         next_key = ""
         for _ in range(25):
-            payload: dict[str, Any] = {"start_time": start_ts, "end_time": end_ts}
+            payload = dict(base)
             if next_key:
                 payload["next_key"] = next_key
-            res = await self._post("/app/v1/data/get_fitness_data_by_time", payload)
-            if not isinstance(res, dict):
+            res = await self._post(path, payload)
+            if not isinstance(res, dict) or res.get("code") not in (0, 1, None):
+                _LOGGER.warning(
+                    "Xiaomi %s (key=%s): risposta non valida, code=%s",
+                    path, base.get("key"), res.get("code") if isinstance(res, dict) else None,
+                )
                 break
             r_obj = res.get("result") or res.get("data") or {}
-            items = r_obj.get("data_list") or []
-            all_items.extend(items)
+            all_items.extend(r_obj.get("data_list") or [])
             if not r_obj.get("has_more") or not r_obj.get("next_key"):
                 break
             next_key = str(r_obj["next_key"])
             await asyncio.sleep(0.15)
+        else:
+            _LOGGER.warning("Xiaomi %s (key=%s): limite di pagine raggiunto", path, base.get("key"))
         return all_items
+
+    async def _fetch_daily_sleep(self, start_ts: int, end_ts: int) -> list[dict[str, Any]]:
+        """Sonno dal report giornaliero, con una voce per ogni sessione."""
+        rows = await self._fetch_pages(
+            "/app/v1/data/get_aggregated_fitness_data_by_time",
+            {
+                "tag": "daily_report", "key": "sleep", "reverse": True, "limit": 50,
+                "start_time": start_ts - 86400, "end_time": end_ts + 86400,
+            },
+        )
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            val = _json_dict(row.get("value"))
+            if row.get("deleted") or not val:
+                continue
+            segments = [x for x in val.get("segment_details") or [] if isinstance(x, dict)]
+            for seg in segments or [val]:
+                seg = dict(seg)
+                seg.setdefault("time", seg.get("wake_up_time") or row.get("time"))
+                if len(segments) == 1 and val.get("sleep_score"):
+                    seg.setdefault("sleep_score", val["sleep_score"])
+                out.append({"key": "sleep", "time": row.get("time"), "value": seg})
+        _LOGGER.debug("Xiaomi sleep daily: %d righe, %d sessioni", len(rows), len(out))
+        return out
+
+    async def _fetch_fitness_items(self, start_ts: int, end_ts: int) -> list[dict[str, Any]]:
+        window = {"start_time": start_ts, "end_time": end_ts}
+        path = "/app/v1/data/get_fitness_data_by_time"
+        items = await self._fetch_pages(path, window)
+        raw_sleep = await self._fetch_pages(path, {**window, "key": "sleep"})
+        daily_sleep = await self._fetch_daily_sleep(start_ts, end_ts)
+        _LOGGER.debug(
+            "Xiaomi raw: %d record, chiavi=%s; sleep raw: %d",
+            len(items), sorted({str(x.get("key")) for x in items}), len(raw_sleep),
+        )
+        # il daily va per primo: a parità di durata prevalgono i record grezzi
+        return daily_sleep + [x for x in items + raw_sleep if not x.get("deleted")]
 
     async def _fetch_sport_records(self) -> list[dict[str, Any]]:
         """Scarica tutta la cronologia allenamenti paginando next_key / watermark."""
@@ -991,6 +1079,7 @@ class XiaomiProvider(WearableProvider):
         seen_weights: set[int] = set()
         seen_step_buckets: set[tuple[str, int]] = set()
         seen_cal_buckets: set[tuple[str, int]] = set()
+        intensity_by_date: dict[str, set[int]] = {}
 
         hr_points: list[tuple[int, int]] = []
         sleep_candidates: list[dict[str, Any]] = []
@@ -1000,7 +1089,7 @@ class XiaomiProvider(WearableProvider):
         for item in items:
             key = str(item.get("key") or "").lower()
             raw_val = item.get("value")
-            val = json.loads(raw_val) if isinstance(raw_val, str) else (raw_val if isinstance(raw_val, dict) else {})
+            val = _json_dict(raw_val)
             ts_item = int(
                 val.get("device_wake_up_time")
                 or val.get("date_time")
@@ -1083,6 +1172,8 @@ class XiaomiProvider(WearableProvider):
                     prev_sp = spo2_by_date.get(dstr)
                     if prev_sp is None or ts_item >= prev_sp[0]:
                         spo2_by_date[dstr] = (ts_item, sp_v)
+            elif key == "intensity" and ts_item > 0:
+                intensity_by_date.setdefault(dstr, set()).add(ts_item)
 
         for dstr, pts in stress_by_date.items():
             pts.sort(key=lambda x: x[0])
@@ -1103,6 +1194,10 @@ class XiaomiProvider(WearableProvider):
                     .astimezone(dt_util.DEFAULT_TIME_ZONE)
                     .strftime("%d/%m/%Y %H:%M")
                 )
+        for dstr, ts_set in intensity_by_date.items():
+            if ts_set:
+                d = by_date.setdefault(dstr, {})
+                d["active_min"] = len(ts_set)
 
         for val in sleep_candidates:
             dstr = val["_dstr"]
@@ -1210,6 +1305,7 @@ class XiaomiProvider(WearableProvider):
                     "min_heart_rate": int(val.get("min_hrm") or 0),
                     "avg_pace": avg_pace,
                     "max_pace": max_pace,
+                    "exercise_load": int(val.get("vitality") or 0),
                     "total_step": int(val.get("steps") or 0),
                     "avg_cadence": int(val.get("avg_cadence") or 0),
                     "max_cadence": int(val.get("max_cadence") or 0),
@@ -1286,35 +1382,37 @@ class XiaomiProvider(WearableProvider):
             except Exception:  # noqa: BLE001
                 val = {}
 
-        # 1. Zone cardio (5 zone Xiaomi)
+        # 1. Zone cardio (5 zone Xiaomi — mostrate solo se almeno una zona ha secondi > 0)
         zone_specs = [
-            ("Riscaldamento", "#38bdf8", "hrm_warm_up_duration"),
-            ("Brucia grassi", "#10b981", "hrm_fat_burning_duration"),
-            ("Aerobico", "#eab308", "hrm_aerobic_duration"),
-            ("Anaerobico", "#f97316", "hrm_anaerobic_duration"),
-            ("Massimale", "#ef4444", "hrm_extreme_duration"),
+            ("Leggero", "#94a3b8", "hrm_warm_up_duration"),
+            ("Intensivo", "#38bdf8", "hrm_fat_burning_duration"),
+            ("Aerobico", "#22c55e", "hrm_aerobic_duration"),
+            ("Anaerobico", "#f59e0b", "hrm_anaerobic_duration"),
+            ("VO2 max", "#ef4444", "hrm_extreme_duration"),
         ]
-        tot_z = sum(int(val.get(f) or 0) for _, _, f in zone_specs) or 1
+        tot_z_raw = sum(int(val.get(f) or 0) for _, _, f in zone_specs)
         zones: list[dict[str, Any]] = []
-        for name, col, field in zone_specs:
-            sec = int(val.get(field) or 0)
-            m, s = divmod(sec, 60)
-            zones.append(
-                {
-                    "zone": name,
-                    "color": col,
-                    "min_hr": 0,
-                    "max_hr": 0,
-                    "seconds": sec,
-                    "minutes": round(sec / 60.0, 1),
-                    "time_str": f"{m:02d}:{s:02d}",
-                    "pct": round((sec / tot_z) * 100),
-                }
-            )
+        if tot_z_raw > 0:
+            for name, col, field in zone_specs:
+                sec = int(val.get(field) or 0)
+                m, s = divmod(sec, 60)
+                zones.append(
+                    {
+                        "zone": name,
+                        "color": col,
+                        "min_hr": 0,
+                        "max_hr": 0,
+                        "seconds": sec,
+                        "minutes": round(sec / 60.0, 1),
+                        "time_str": f"{m:02d}:{s:02d}",
+                        "pct": round((sec / tot_z_raw) * 100),
+                    }
+                )
 
-        # 2. Download & decifratura file binari FDS (HR + GPS) se non e' un inserimento manuale
+        # 2. Download & decifratura file binari FDS (HR + Cadenza + Falcata + GPS)
         points: list[dict[str, Any]] = []
         laps: list[dict[str, Any]] = []
+        d_out = dict(val)
         sid = str(w_raw.get("_xi_sid") or "")
         start_ts = int(w_raw.get("_xi_start_time") or val.get("start_time") or val.get("time") or 0)
         tz15 = int(w_raw.get("_xi_tz15") or val.get("timezone") or 0)
@@ -1325,7 +1423,28 @@ class XiaomiProvider(WearableProvider):
                 metrics_bin, gps_bin = await self._fetch_fds_sport_files(
                     sid, start_ts, tz15, proto_type
                 )
-                hr_map = _parse_xiaomi_metrics_bin(metrics_bin, start_ts) if metrics_bin else {}
+                hr_map: dict[int, int] = {}
+                cad_map: dict[int, int] = {}
+                stride_map: dict[int, int] = {}
+                if metrics_bin:
+                    hr_map, cad_map, stride_map = _parse_xiaomi_metrics_bin(metrics_bin, start_ts)
+                if hr_map:
+                    hr_parts = []
+                    prev_t, prev_h = 0, 0
+                    for t_k in sorted(hr_map):
+                        dt_v = t_k - prev_t
+                        hr_parts.append(f"{dt_v},{hr_map[t_k] - prev_h}")
+                        prev_t, prev_h = t_k, hr_map[t_k]
+                    d_out["heart_rate"] = ";".join(hr_parts)
+                if cad_map:
+                    gait_parts = []
+                    prev_t = 0
+                    for t_k in sorted(cad_map):
+                        gait_parts.append(f"{max(1, t_k - prev_t)},0,0,{cad_map[t_k]}")
+                        prev_t = t_k
+                    d_out["gait"] = ";".join(gait_parts)
+                if stride_map:
+                    d_out["xiaomi_stride"] = [[t_k, stride_map[t_k]] for t_k in sorted(stride_map)]
                 if gps_bin:
                     points = _parse_xiaomi_gps_bin(gps_bin, start_ts, hr_map)
             except ProviderAuthError:
@@ -1359,7 +1478,7 @@ class XiaomiProvider(WearableProvider):
                     km_idx += 1
                     next_km += 1000.0
 
-        return points, laps, zones, val
+        return points, laps, zones, d_out
 
     async def async_fetch_all_weight_records(self) -> list[dict[str, Any]]:
         now = dt_util.now()
