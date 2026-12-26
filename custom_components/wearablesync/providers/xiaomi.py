@@ -853,7 +853,7 @@ class XiaomiProvider(WearableProvider):
         """Scarica tutte le pagine di un endpoint dati, segnalando errori e troncamenti."""
         all_items: list[dict[str, Any]] = []
         next_key = ""
-        for _ in range(25):
+        for _ in range(200):
             payload = dict(base)
             if next_key:
                 payload["next_key"] = next_key
@@ -871,7 +871,7 @@ class XiaomiProvider(WearableProvider):
             next_key = str(r_obj["next_key"])
             await asyncio.sleep(0.15)
         else:
-            _LOGGER.warning("Xiaomi %s (key=%s): limite di pagine raggiunto", path, base.get("key"))
+            _LOGGER.warning("Xiaomi %s (key=%s): limite di pagine raggiunto, %d record", path, base.get("key"), len(all_items))
         return all_items
 
     async def _fetch_daily_sleep(self, start_ts: int, end_ts: int) -> list[dict[str, Any]]:
