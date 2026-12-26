@@ -849,6 +849,8 @@ class XiaomiProvider(WearableProvider):
             raise ProviderAuthError(f"Xiaomi HTTP {status}")
         return res
 
+    _incomplete = 0
+
     async def _fetch_pages(self, path: str, base: dict[str, Any]) -> list[dict[str, Any]]:
         """Scarica tutte le pagine di un endpoint dati, segnalando errori e troncamenti."""
         all_items: list[dict[str, Any]] = []
@@ -863,6 +865,7 @@ class XiaomiProvider(WearableProvider):
                     "Xiaomi %s (key=%s): risposta non valida, code=%s",
                     path, base.get("key"), res.get("code") if isinstance(res, dict) else None,
                 )
+                self._incomplete += 1
                 break
             r_obj = res.get("result") or res.get("data") or {}
             all_items.extend(r_obj.get("data_list") or [])
@@ -871,6 +874,7 @@ class XiaomiProvider(WearableProvider):
             next_key = str(r_obj["next_key"])
             await asyncio.sleep(0.15)
         else:
+            self._incomplete += 1
             _LOGGER.warning("Xiaomi %s (key=%s): limite di pagine raggiunto, %d record", path, base.get("key"), len(all_items))
         return all_items
 
@@ -901,7 +905,12 @@ class XiaomiProvider(WearableProvider):
     async def _fetch_fitness_items(self, start_ts: int, end_ts: int) -> list[dict[str, Any]]:
         window = {"start_time": start_ts, "end_time": end_ts}
         path = "/app/v1/data/get_fitness_data_by_time"
-        items = await self._fetch_pages(path, window)
+        items: list[dict[str, Any]] = []
+        day_start = start_ts
+        while day_start <= end_ts:  # un giorno per richiesta, ognuno con il proprio limite di pagine
+            day_end = min(day_start + 86399, end_ts)
+            items += await self._fetch_pages(path, {"start_time": day_start, "end_time": day_end})
+            day_start = day_end + 1
         raw_sleep = await self._fetch_pages(path, {**window, "key": "sleep"})
         daily_sleep = await self._fetch_daily_sleep(start_ts, end_ts)
         _LOGGER.debug(
@@ -1332,9 +1341,23 @@ class XiaomiProvider(WearableProvider):
         return by_date
 
     async def async_fetch_recent(self, now: datetime) -> dict[str, Any]:
-        s_ts = int((now - timedelta(days=7)).timestamp())
+        # si riparte dal giorno prima dell'ultimo dato ricevuto, al massimo 7 giorni indietro
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        oldest = midnight - timedelta(days=7)
+        last = int(await self.hass.async_add_executor_job(self.db.get_meta, "xiaomi_last_data_ts") or 0)
+        start = oldest
+        if last:
+            last_day = datetime.fromtimestamp(last, now.tzinfo).replace(hour=0, minute=0, second=0, microsecond=0)
+            start = max(oldest, min(last_day, midnight) - timedelta(days=1))
+        s_ts = int(start.timestamp())
         e_ts = int(now.timestamp())
+        failed_before = self._incomplete
         fit_items = await self._fetch_fitness_items(s_ts, e_ts)
+        times = [int(x.get("time") or 0) for x in fit_items if x.get("key") != "sleep"]
+        newest = min(max(times, default=0), e_ts)
+        if newest > last and self._incomplete == failed_before:
+            await self.hass.async_add_executor_job(self.db.set_meta, "xiaomi_last_data_ts", str(newest))
+        _LOGGER.debug("Xiaomi sync da %s, incompleto=%s", start, self._incomplete != failed_before)
         by_date, weight_items = self._normalize_items(fit_items)
         sport_records = await self._fetch_sport_records()
         workouts_norm = self._normalize_workouts(sport_records)
