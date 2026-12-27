@@ -6,6 +6,8 @@
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.1%2B-blueviolet?style=for-the-badge&logo=home-assistant)](https://www.home-assistant.io/)
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/ivanomemins)
 
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=IvanoTheMaker&repository=ha-wearablesync&category=integration)
+
 **WearableSync** is an advanced, high-performance, and unified Home Assistant integration designed to sync daily biometrics, detailed sleep analytics, full body composition, and workout telemetry across multiple wearable ecosystems into local SQLite databases.
 
 Supported ecosystems:
