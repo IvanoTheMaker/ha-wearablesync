@@ -134,6 +134,7 @@
       "unknown": "Unerwarteter Fehler bei der Authentifizierung."
     },
     "abort": {
+      "wrong_account": "Das angemeldete Konto stimmt nicht mit dem erneut zu authentifizierenden Konto überein.",
       "already_configured": "Konto bereits eingerichtet.",
       "missing_token_helper": "Keine Zugangsdaten empfangen. Bitte erneut versuchen.",
       "reauth_successful": "Authentifizierung erfolgreich aktualisiert.",

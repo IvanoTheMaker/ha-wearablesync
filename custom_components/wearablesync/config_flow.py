@@ -21,6 +21,9 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
 from .auth_views import cleanup_expired_nonces, ensure_auth_views
@@ -61,6 +64,10 @@ from .providers.zepp import async_discover_host, async_login_with_email
 _LOGGER = logging.getLogger(__name__)
 
 VALID_BACKFILL_VALUES = {"90", "180", "365", "730", "0"}
+
+PASSWORD_SELECTOR = TextSelector(
+    TextSelectorConfig(type=TextSelectorType.PASSWORD)
+)
 
 BACKFILL_SELECTOR = SelectSelector(
     SelectSelectorConfig(
@@ -107,7 +114,6 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._ext_uid: str = ""
         self._ext_token: str = ""
         self._qr_state: dict[str, Any] | None = None
-        self._qr_task: asyncio.Task[dict[str, str]] | None = None
         self._qr_result: dict[str, str] | None = None
         self._garmin_email: str = ""
         self._garmin_is_cn: bool = False
@@ -148,7 +154,6 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
-        """Menu iniziale: selezione del brand."""
         return self.async_show_menu(
             step_id="user",
             menu_options=["brand_zepp", "brand_xiaomi", "brand_garmin"],
@@ -256,7 +261,7 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             {
                 vol.Optional(CONF_ALIAS, default=""): str,
                 vol.Required(CONF_USER_ID): str,
-                vol.Required(CONF_APP_TOKEN): str,
+                vol.Required(CONF_APP_TOKEN): PASSWORD_SELECTOR,
                 vol.Required(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.All(
                     vol.Coerce(int), vol.Range(min=2, max=120)
                 ),
@@ -308,7 +313,7 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             {
                 vol.Optional(CONF_ALIAS, default=""): str,
                 vol.Required(CONF_EMAIL): str,
-                vol.Required(CONF_PASSWORD): str,
+                vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
                 vol.Required(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.All(
                     vol.Coerce(int), vol.Range(min=2, max=120)
                 ),
@@ -333,6 +338,7 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         errors: dict[str, str] = {}
+        is_reauth = self.source == config_entries.SOURCE_REAUTH
         if self._qr_state is None:
             try:
                 self._qr_state = await async_xiaomi_qr_start(self.hass)
@@ -349,7 +355,6 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 stoken = self._qr_result["service_token"]
                 ssec = self._qr_result["ssecurity"]
                 ptok = self._qr_result.get("pass_token", "")
-                alias = str(user_input.get(CONF_ALIAS) or "").strip()
                 pref_reg = user_input.get(CONF_XIAOMI_REGION, "auto")
 
                 reg, host, err = await async_discover_xiaomi_host(
@@ -358,29 +363,36 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if err or not host or not reg:
                     errors["base"] = err or "cannot_connect"
                 else:
-                    data_payload = {
-                        CONF_PROVIDER: PROVIDER_XIAOMI,
-                        CONF_ALIAS: alias,
-                        CONF_AUTH_METHOD: AUTH_TOKEN,
-                        CONF_USER_ID: uid,
-                        CONF_APP_TOKEN: stoken,
-                        CONF_XIAOMI_SECURITY: ssec,
-                        CONF_XIAOMI_PASS_TOKEN: ptok,
-                        CONF_XIAOMI_REGION: reg,
-                        CONF_HOST: host,
-                        CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
-                        CONF_BACKFILL_DAYS: int(user_input[CONF_BACKFILL_DAYS]),
-                    }
-                    if self.source == config_entries.SOURCE_REAUTH:
+                    await self.async_set_unique_id(f"{PROVIDER_XIAOMI}_{uid}")
+                    if is_reauth:
+                        self._abort_if_unique_id_mismatch(reason="wrong_account")
                         return self.async_update_reload_and_abort(
                             self._get_reauth_entry(),
-                            data_updates=data_payload,
+                            data_updates={
+                                CONF_APP_TOKEN: stoken,
+                                CONF_XIAOMI_SECURITY: ssec,
+                                CONF_XIAOMI_PASS_TOKEN: ptok,
+                                CONF_XIAOMI_REGION: reg,
+                                CONF_HOST: host,
+                            },
                         )
-                    await self.async_set_unique_id(f"{PROVIDER_XIAOMI}_{uid}")
                     self._abort_if_unique_id_configured()
+                    alias = str(user_input.get(CONF_ALIAS) or "").strip()
                     return self.async_create_entry(
                         title=_entry_title("Xiaomi", uid, alias),
-                        data=data_payload,
+                        data={
+                            CONF_PROVIDER: PROVIDER_XIAOMI,
+                            CONF_ALIAS: alias,
+                            CONF_AUTH_METHOD: AUTH_TOKEN,
+                            CONF_USER_ID: uid,
+                            CONF_APP_TOKEN: stoken,
+                            CONF_XIAOMI_SECURITY: ssec,
+                            CONF_XIAOMI_PASS_TOKEN: ptok,
+                            CONF_XIAOMI_REGION: reg,
+                            CONF_HOST: host,
+                            CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
+                            CONF_BACKFILL_DAYS: int(user_input[CONF_BACKFILL_DAYS]),
+                        },
                     )
             except ValueError:
                 errors["base"] = "qr_timeout"
@@ -388,29 +400,22 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Errore polling QR Xiaomi")
                 errors["base"] = "cannot_connect"
 
-        cur_alias = ""
-        cur_reg = "auto"
-        cur_scan = DEFAULT_SCAN_INTERVAL
-        cur_days = str(DEFAULT_BACKFILL_DAYS)
-        if self.source == config_entries.SOURCE_REAUTH:
-            reauth_entry = self._get_reauth_entry()
-            cur_alias = str(reauth_entry.data.get(CONF_ALIAS) or "")
-            cur_reg = reauth_entry.data.get(CONF_XIAOMI_REGION, "auto")
-            cur_scan = int(reauth_entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
-            cur_days = str(reauth_entry.data.get(CONF_BACKFILL_DAYS, DEFAULT_BACKFILL_DAYS))
-            if cur_days not in VALID_BACKFILL_VALUES:
-                cur_days = str(DEFAULT_BACKFILL_DAYS)
-
-        schema = vol.Schema(
-            {
-                vol.Optional(CONF_ALIAS, default=cur_alias): str,
-                vol.Required(CONF_XIAOMI_REGION, default=cur_reg): XIAOMI_REGION_SELECTOR,
-                vol.Required(CONF_SCAN_INTERVAL, default=cur_scan): vol.All(
-                    vol.Coerce(int), vol.Range(min=2, max=120)
-                ),
-                vol.Required(CONF_BACKFILL_DAYS, default=cur_days): BACKFILL_SELECTOR,
-            }
-        )
+        if is_reauth:
+            cur_reg = self._get_reauth_entry().data.get(CONF_XIAOMI_REGION, "auto")
+            schema = vol.Schema(
+                {vol.Required(CONF_XIAOMI_REGION, default=cur_reg): XIAOMI_REGION_SELECTOR}
+            )
+        else:
+            schema = vol.Schema(
+                {
+                    vol.Optional(CONF_ALIAS, default=""): str,
+                    vol.Required(CONF_XIAOMI_REGION, default="auto"): XIAOMI_REGION_SELECTOR,
+                    vol.Required(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.All(
+                        vol.Coerce(int), vol.Range(min=2, max=120)
+                    ),
+                    vol.Required(CONF_BACKFILL_DAYS, default=str(DEFAULT_BACKFILL_DAYS)): BACKFILL_SELECTOR,
+                }
+            )
 
         return self.async_show_form(
             step_id="xiaomi_qr",
@@ -426,10 +431,10 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         errors: dict[str, str] = {}
+        is_reauth = self.source == config_entries.SOURCE_REAUTH
         if user_input is not None:
             email = user_input[CONF_EMAIL].strip()
             password = user_input[CONF_PASSWORD]
-            alias = str(user_input.get(CONF_ALIAS) or "").strip()
             pref_reg = user_input.get(CONF_XIAOMI_REGION, "auto")
             try:
                 auth = await async_login_xiaomi(self.hass, email, password)
@@ -443,31 +448,40 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if err or not host or not reg:
                     errors["base"] = err or "cannot_connect"
                 else:
-                    data_payload = {
-                        CONF_PROVIDER: PROVIDER_XIAOMI,
-                        CONF_ALIAS: alias,
-                        CONF_AUTH_METHOD: AUTH_EMAIL,
-                        CONF_EMAIL: email,
-                        CONF_PASSWORD: password,
-                        CONF_USER_ID: uid,
-                        CONF_APP_TOKEN: stoken,
-                        CONF_XIAOMI_SECURITY: ssec,
-                        CONF_XIAOMI_PASS_TOKEN: ptok,
-                        CONF_XIAOMI_REGION: reg,
-                        CONF_HOST: host,
-                        CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
-                        CONF_BACKFILL_DAYS: int(user_input[CONF_BACKFILL_DAYS]),
-                    }
-                    if self.source == config_entries.SOURCE_REAUTH:
+                    await self.async_set_unique_id(f"{PROVIDER_XIAOMI}_{uid}")
+                    if is_reauth:
+                        self._abort_if_unique_id_mismatch(reason="wrong_account")
                         return self.async_update_reload_and_abort(
                             self._get_reauth_entry(),
-                            data_updates=data_payload,
+                            data_updates={
+                                CONF_EMAIL: email,
+                                CONF_PASSWORD: password,
+                                CONF_APP_TOKEN: stoken,
+                                CONF_XIAOMI_SECURITY: ssec,
+                                CONF_XIAOMI_PASS_TOKEN: ptok,
+                                CONF_XIAOMI_REGION: reg,
+                                CONF_HOST: host,
+                            },
                         )
-                    await self.async_set_unique_id(f"{PROVIDER_XIAOMI}_{uid}")
                     self._abort_if_unique_id_configured()
+                    alias = str(user_input.get(CONF_ALIAS) or "").strip()
                     return self.async_create_entry(
                         title=_entry_title("Xiaomi", uid, alias),
-                        data=data_payload,
+                        data={
+                            CONF_PROVIDER: PROVIDER_XIAOMI,
+                            CONF_ALIAS: alias,
+                            CONF_AUTH_METHOD: AUTH_EMAIL,
+                            CONF_EMAIL: email,
+                            CONF_PASSWORD: password,
+                            CONF_USER_ID: uid,
+                            CONF_APP_TOKEN: stoken,
+                            CONF_XIAOMI_SECURITY: ssec,
+                            CONF_XIAOMI_PASS_TOKEN: ptok,
+                            CONF_XIAOMI_REGION: reg,
+                            CONF_HOST: host,
+                            CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
+                            CONF_BACKFILL_DAYS: int(user_input[CONF_BACKFILL_DAYS]),
+                        },
                     )
             except ValueError as err:
                 msg = str(err)
@@ -478,18 +492,30 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Errore login email Xiaomi")
                 errors["base"] = "unknown"
 
-        schema = vol.Schema(
-            {
-                vol.Optional(CONF_ALIAS, default=""): str,
-                vol.Required(CONF_EMAIL): str,
-                vol.Required(CONF_PASSWORD): str,
-                vol.Required(CONF_XIAOMI_REGION, default="auto"): XIAOMI_REGION_SELECTOR,
-                vol.Required(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.All(
-                    vol.Coerce(int), vol.Range(min=2, max=120)
-                ),
-                vol.Required(CONF_BACKFILL_DAYS, default=str(DEFAULT_BACKFILL_DAYS)): BACKFILL_SELECTOR,
-            }
-        )
+        if is_reauth:
+            reauth_data = self._get_reauth_entry().data
+            schema = vol.Schema(
+                {
+                    vol.Required(CONF_EMAIL, default=reauth_data.get(CONF_EMAIL, "")): str,
+                    vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+                    vol.Required(
+                        CONF_XIAOMI_REGION, default=reauth_data.get(CONF_XIAOMI_REGION, "auto")
+                    ): XIAOMI_REGION_SELECTOR,
+                }
+            )
+        else:
+            schema = vol.Schema(
+                {
+                    vol.Optional(CONF_ALIAS, default=""): str,
+                    vol.Required(CONF_EMAIL): str,
+                    vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+                    vol.Required(CONF_XIAOMI_REGION, default="auto"): XIAOMI_REGION_SELECTOR,
+                    vol.Required(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.All(
+                        vol.Coerce(int), vol.Range(min=2, max=120)
+                    ),
+                    vol.Required(CONF_BACKFILL_DAYS, default=str(DEFAULT_BACKFILL_DAYS)): BACKFILL_SELECTOR,
+                }
+            )
         return self.async_show_form(step_id="xiaomi_email", data_schema=schema, errors=errors)
 
     async def async_step_xiaomi_token(
@@ -530,8 +556,8 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             {
                 vol.Optional(CONF_ALIAS, default=""): str,
                 vol.Required(CONF_USER_ID): str,
-                vol.Required(CONF_APP_TOKEN): str,
-                vol.Required(CONF_XIAOMI_SECURITY): str,
+                vol.Required(CONF_APP_TOKEN): PASSWORD_SELECTOR,
+                vol.Required(CONF_XIAOMI_SECURITY): PASSWORD_SELECTOR,
                 vol.Required(CONF_XIAOMI_REGION, default="de"): XIAOMI_REGION_SELECTOR,
                 vol.Required(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.All(
                     vol.Coerce(int), vol.Range(min=2, max=120)
@@ -549,22 +575,24 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> config_entries.ConfigFlowResult:
         """Autenticazione Garmin Connect (Email + Password + supporto 2FA/MFA)."""
         self._provider = PROVIDER_GARMIN
+        is_reauth = self.source == config_entries.SOURCE_REAUTH
         errors: dict[str, str] = {}
 
         if user_input is not None:
             email = user_input[CONF_EMAIL].strip()
             password = user_input[CONF_PASSWORD]
             is_cn = bool(user_input.get(CONF_GARMIN_IS_CN, False))
-            alias = str(user_input.get(CONF_ALIAS) or "").strip()
             self._garmin_email = email
             self._garmin_is_cn = is_cn
-            self._garmin_alias = alias
-            self._garmin_scan_interval = int(user_input[CONF_SCAN_INTERVAL])
-            self._garmin_backfill_days = int(user_input[CONF_BACKFILL_DAYS])
+            if not is_reauth:
+                self._garmin_alias = str(user_input.get(CONF_ALIAS) or "").strip()
+                self._garmin_scan_interval = int(user_input[CONF_SCAN_INTERVAL])
+                self._garmin_backfill_days = int(user_input[CONF_BACKFILL_DAYS])
 
+            storage_root = self.hass.config.path(".storage")
             try:
                 res = await self.hass.async_add_executor_job(
-                    _login_garmin_sync, email, password, is_cn
+                    _login_garmin_sync, email, password, is_cn, storage_root
                 )
                 if res.get("status") == "needs_mfa":
                     self._garmin_client_state = res["client_state"]
@@ -572,26 +600,29 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 uid = res["uid"]
                 tokenstore = res["tokenstore"]
-                data_payload = {
-                    CONF_PROVIDER: PROVIDER_GARMIN,
-                    CONF_ALIAS: alias,
-                    CONF_AUTH_METHOD: AUTH_EMAIL,
-                    CONF_USER_ID: uid,
-                    CONF_APP_TOKEN: tokenstore,
-                    CONF_GARMIN_IS_CN: is_cn,
-                    CONF_SCAN_INTERVAL: self._garmin_scan_interval,
-                    CONF_BACKFILL_DAYS: self._garmin_backfill_days,
-                }
-                if self.source == config_entries.SOURCE_REAUTH:
+                await self.async_set_unique_id(f"{PROVIDER_GARMIN}_{uid}")
+                if is_reauth:
+                    self._abort_if_unique_id_mismatch(reason="wrong_account")
                     return self.async_update_reload_and_abort(
                         self._get_reauth_entry(),
-                        data_updates=data_payload,
+                        data_updates={
+                            CONF_APP_TOKEN: tokenstore,
+                            CONF_GARMIN_IS_CN: is_cn,
+                        },
                     )
-                await self.async_set_unique_id(f"{PROVIDER_GARMIN}_{uid}")
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(
-                    title=_entry_title("Garmin", uid, alias),
-                    data=data_payload,
+                    title=_entry_title("Garmin", uid, self._garmin_alias),
+                    data={
+                        CONF_PROVIDER: PROVIDER_GARMIN,
+                        CONF_ALIAS: self._garmin_alias,
+                        CONF_AUTH_METHOD: AUTH_EMAIL,
+                        CONF_USER_ID: uid,
+                        CONF_APP_TOKEN: tokenstore,
+                        CONF_GARMIN_IS_CN: is_cn,
+                        CONF_SCAN_INTERVAL: self._garmin_scan_interval,
+                        CONF_BACKFILL_DAYS: self._garmin_backfill_days,
+                    },
                 )
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("Garmin login error: %s", err)
@@ -603,18 +634,30 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 else:
                     errors["base"] = "cannot_connect"
 
-        schema = vol.Schema(
-            {
-                vol.Optional(CONF_ALIAS, default=""): str,
-                vol.Required(CONF_EMAIL): str,
-                vol.Required(CONF_PASSWORD): str,
-                vol.Optional(CONF_GARMIN_IS_CN, default=False): bool,
-                vol.Required(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.All(
-                    vol.Coerce(int), vol.Range(min=2, max=120)
-                ),
-                vol.Required(CONF_BACKFILL_DAYS, default=str(DEFAULT_BACKFILL_DAYS)): BACKFILL_SELECTOR,
-            }
-        )
+        if is_reauth:
+            reauth_data = self._get_reauth_entry().data
+            schema = vol.Schema(
+                {
+                    vol.Required(CONF_EMAIL): str,
+                    vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+                    vol.Optional(
+                        CONF_GARMIN_IS_CN, default=bool(reauth_data.get(CONF_GARMIN_IS_CN, False))
+                    ): bool,
+                }
+            )
+        else:
+            schema = vol.Schema(
+                {
+                    vol.Optional(CONF_ALIAS, default=""): str,
+                    vol.Required(CONF_EMAIL): str,
+                    vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+                    vol.Optional(CONF_GARMIN_IS_CN, default=False): bool,
+                    vol.Required(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.All(
+                        vol.Coerce(int), vol.Range(min=2, max=120)
+                    ),
+                    vol.Required(CONF_BACKFILL_DAYS, default=str(DEFAULT_BACKFILL_DAYS)): BACKFILL_SELECTOR,
+                }
+            )
         return self.async_show_form(step_id="brand_garmin", data_schema=schema, errors=errors)
 
     async def async_step_garmin_mfa(
@@ -622,9 +665,11 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> config_entries.ConfigFlowResult:
         """Inserimento del codice di verifica a 2 fattori (MFA) inviato da Garmin."""
         errors: dict[str, str] = {}
+        is_reauth = self.source == config_entries.SOURCE_REAUTH
 
         if user_input is not None:
             mfa_code = str(user_input.get("mfa_code") or "").strip()
+            storage_root = self.hass.config.path(".storage")
             try:
                 res = await self.hass.async_add_executor_job(
                     _resume_garmin_mfa_sync,
@@ -632,29 +677,33 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     mfa_code,
                     self._garmin_is_cn,
                     self._garmin_email,
+                    storage_root,
                 )
                 uid = res["uid"]
                 tokenstore = res["tokenstore"]
-                data_payload = {
-                    CONF_PROVIDER: PROVIDER_GARMIN,
-                    CONF_ALIAS: self._garmin_alias,
-                    CONF_AUTH_METHOD: AUTH_EMAIL,
-                    CONF_USER_ID: uid,
-                    CONF_APP_TOKEN: tokenstore,
-                    CONF_GARMIN_IS_CN: self._garmin_is_cn,
-                    CONF_SCAN_INTERVAL: self._garmin_scan_interval,
-                    CONF_BACKFILL_DAYS: self._garmin_backfill_days,
-                }
-                if self.source == config_entries.SOURCE_REAUTH:
+                await self.async_set_unique_id(f"{PROVIDER_GARMIN}_{uid}")
+                if is_reauth:
+                    self._abort_if_unique_id_mismatch(reason="wrong_account")
                     return self.async_update_reload_and_abort(
                         self._get_reauth_entry(),
-                        data_updates=data_payload,
+                        data_updates={
+                            CONF_APP_TOKEN: tokenstore,
+                            CONF_GARMIN_IS_CN: self._garmin_is_cn,
+                        },
                     )
-                await self.async_set_unique_id(f"{PROVIDER_GARMIN}_{uid}")
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(
                     title=_entry_title("Garmin", uid, self._garmin_alias),
-                    data=data_payload,
+                    data={
+                        CONF_PROVIDER: PROVIDER_GARMIN,
+                        CONF_ALIAS: self._garmin_alias,
+                        CONF_AUTH_METHOD: AUTH_EMAIL,
+                        CONF_USER_ID: uid,
+                        CONF_APP_TOKEN: tokenstore,
+                        CONF_GARMIN_IS_CN: self._garmin_is_cn,
+                        CONF_SCAN_INTERVAL: self._garmin_scan_interval,
+                        CONF_BACKFILL_DAYS: self._garmin_backfill_days,
+                    },
                 )
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("Garmin MFA confirmation error: %s", err)
@@ -686,6 +735,7 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 step_id="reauth_confirm",
                 url=self._build_helper_url(nonce),
             )
+        self._ext_uid = (user_input.get("user_id") or pending.get(nonce, {}).get("uid") or "").strip()
         self._ext_token = (user_input.get("app_token") or pending.get(nonce, {}).get("token") or "").strip()
         pending.pop(nonce, None)
         return self.async_external_step_done(next_step_id="reauth_finish")
@@ -696,6 +746,9 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         entry = self._get_reauth_entry()
         if not self._ext_token:
             return self.async_abort(reason="missing_token_helper")
+        if self._ext_uid:
+            await self.async_set_unique_id(f"{PROVIDER_ZEPP}_{self._ext_uid}")
+            self._abort_if_unique_id_mismatch(reason="wrong_account")
         host, err = await async_discover_host(self.hass, self._ext_token)
         if err or not host:
             return self.async_abort(reason=err or "invalid_auth")
@@ -713,7 +766,7 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class WearableSyncOptionsFlow(config_entries.OptionsFlow):
-    """Opzioni multi-brand (Zepp, Xiaomi e Garmin) con Alias modificabile."""
+    """Opzioni multi-brand (Zepp, Xiaomi e Garmin) con token nascosti."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -737,7 +790,8 @@ class WearableSyncOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             new_alias = str(user_input.get(CONF_ALIAS) or "").strip()
             new_uid = user_input[CONF_USER_ID].strip()
-            new_token = user_input[CONF_APP_TOKEN].strip()
+            entered_token = str(user_input.get(CONF_APP_TOKEN) or "").strip()
+            new_token = entered_token or cur_token
             host, err = await async_discover_host(self.hass, new_token)
             if err or not host:
                 errors["base"] = err or "invalid_auth"
@@ -764,7 +818,7 @@ class WearableSyncOptionsFlow(config_entries.OptionsFlow):
             {
                 vol.Optional(CONF_ALIAS, default=cur_alias): str,
                 vol.Required(CONF_USER_ID, default=cur_uid): str,
-                vol.Required(CONF_APP_TOKEN, default=cur_token): str,
+                vol.Optional(CONF_APP_TOKEN, default=""): PASSWORD_SELECTOR,
                 vol.Required(CONF_SCAN_INTERVAL, default=cur_scan): vol.All(
                     vol.Coerce(int), vol.Range(min=2, max=120)
                 ),
@@ -798,8 +852,10 @@ class WearableSyncOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             new_alias = str(user_input.get(CONF_ALIAS) or "").strip()
             new_uid = user_input[CONF_USER_ID].strip()
-            new_token = user_input[CONF_APP_TOKEN].strip()
-            new_ssec = user_input[CONF_XIAOMI_SECURITY].strip()
+            entered_token = str(user_input.get(CONF_APP_TOKEN) or "").strip()
+            entered_ssec = str(user_input.get(CONF_XIAOMI_SECURITY) or "").strip()
+            new_token = entered_token or cur_token
+            new_ssec = entered_ssec or cur_ssec
             pref_reg = user_input.get(CONF_XIAOMI_REGION, "de")
             reg, host, err = await async_discover_xiaomi_host(
                 self.hass, new_uid, new_token, new_ssec, None if pref_reg == "auto" else pref_reg
@@ -831,8 +887,8 @@ class WearableSyncOptionsFlow(config_entries.OptionsFlow):
             {
                 vol.Optional(CONF_ALIAS, default=cur_alias): str,
                 vol.Required(CONF_USER_ID, default=cur_uid): str,
-                vol.Required(CONF_APP_TOKEN, default=cur_token): str,
-                vol.Required(CONF_XIAOMI_SECURITY, default=cur_ssec): str,
+                vol.Optional(CONF_APP_TOKEN, default=""): PASSWORD_SELECTOR,
+                vol.Optional(CONF_XIAOMI_SECURITY, default=""): PASSWORD_SELECTOR,
                 vol.Required(CONF_XIAOMI_REGION, default=cur_reg): XIAOMI_REGION_SELECTOR,
                 vol.Required(CONF_SCAN_INTERVAL, default=cur_scan): vol.All(
                     vol.Coerce(int), vol.Range(min=2, max=120)

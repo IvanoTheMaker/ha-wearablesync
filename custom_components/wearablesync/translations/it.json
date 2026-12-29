@@ -132,6 +132,7 @@
       "unknown": "Errore imprevisto durante l'autenticazione."
     },
     "abort": {
+      "wrong_account": "L'account con cui hai effettuato l'accesso non corrisponde a quello da riautenticare.",
       "already_configured": "Questo account è già configurato.",
       "missing_token_helper": "Credenziali non ricevute. Riprova.",
       "reauth_successful": "Autenticazione aggiornata con successo.",

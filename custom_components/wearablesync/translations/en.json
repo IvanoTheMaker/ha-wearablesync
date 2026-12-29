@@ -134,6 +134,7 @@
       "unknown": "Unexpected authentication error."
     },
     "abort": {
+      "wrong_account": "The signed-in account does not match the account being reauthenticated.",
       "already_configured": "This account is already configured.",
       "missing_token_helper": "Credentials not received. Please try again.",
       "reauth_successful": "Authentication updated successfully.",

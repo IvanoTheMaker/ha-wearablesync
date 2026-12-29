@@ -134,6 +134,7 @@
       "unknown": "Error inesperado durante la autenticación."
     },
     "abort": {
+      "wrong_account": "La cuenta iniciada no coincide con la cuenta que se está reautenticando.",
       "already_configured": "Esta cuenta ya está configurada.",
       "missing_token_helper": "No se recibieron credenciales. Inténtalo de nuevo.",
       "reauth_successful": "Autenticación actualizada correctamente.",

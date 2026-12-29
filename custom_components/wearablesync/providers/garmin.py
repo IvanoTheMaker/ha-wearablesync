@@ -59,6 +59,10 @@ def _require_garmin_lib() -> None:
     if Garmin is None:
         raise RuntimeError("garminconnect library not installed yet; restart Home Assistant")
 
+def garmin_token_dir(hass: HomeAssistant, uid: str) -> str:
+    """Restituisce il percorso sicuro della cartella token Garmin usando hass.config.path."""
+    safe_uid = "".join(ch for ch in str(uid) if ch.isalnum() or ch in ("-", "_")) or "default"
+    return hass.config.path(".storage", f"wearablesync_garmin_{safe_uid}")
 
 def _dump_tokens(api: Any, token_dir: str = "") -> str:
     """Estrae i token OAuth in formato stringa compatibile con tutte le versioni di garminconnect."""
@@ -125,8 +129,9 @@ def _extract_uid_sync(api: Any, fallback: str = "") -> str:
     return fallback or "garmin_user"
 
 
+
 def _login_garmin_sync(
-    email: str, password: str, is_cn: bool = False
+    email: str, password: str, is_cn: bool = False, storage_root: str = ""
 ) -> dict[str, Any]:
     """Esegue login sincrono su Garmin SSO. Ritorna status='ok' o 'needs_mfa'."""
     _require_garmin_lib()
@@ -140,20 +145,26 @@ def _login_garmin_sync(
         return {"status": "needs_mfa", "client_state": getattr(api, "_mfa_client_state", None)}
 
     uid = _extract_uid_sync(api, email)
-    token_dir = f"/config/.storage/wearablesync_garmin_{uid}"
+    safe_uid = "".join(ch for ch in str(uid) if ch.isalnum() or ch in ("-", "_")) or "default"
+    token_dir = os.path.join(storage_root, f"wearablesync_garmin_{safe_uid}") if storage_root else ""
     tokenstore = _dump_tokens(api, token_dir)
     return {"status": "ok", "uid": uid, "tokenstore": tokenstore}
 
 
 def _resume_garmin_mfa_sync(
-    client_state: Any, mfa_code: str, is_cn: bool = False, fallback_email: str = ""
+    client_state: Any,
+    mfa_code: str,
+    is_cn: bool = False,
+    fallback_email: str = "",
+    storage_root: str = "",
 ) -> dict[str, Any]:
     """Completa il login Garmin dopo inserimento codice MFA/2FA."""
     _require_garmin_lib()
     api = Garmin(is_cn=is_cn, return_on_mfa=True)
     api.resume_login(client_state, mfa_code.strip())
     uid = _extract_uid_sync(api, fallback_email)
-    token_dir = f"/config/.storage/wearablesync_garmin_{uid}"
+    safe_uid = "".join(ch for ch in str(uid) if ch.isalnum() or ch in ("-", "_")) or "default"
+    token_dir = os.path.join(storage_root, f"wearablesync_garmin_{safe_uid}") if storage_root else ""
     tokenstore = _dump_tokens(api, token_dir)
     return {"status": "ok", "uid": uid, "tokenstore": tokenstore}
 
@@ -219,7 +230,7 @@ class GarminProvider(WearableProvider):
         _require_garmin_lib()
         if self._api is None:
             api = Garmin(is_cn=self.is_cn)
-            token_dir = f"/config/.storage/wearablesync_garmin_{self.uid}"
+            token_dir = garmin_token_dir(self.hass, self.uid)
             _restore_session_sync(api, self.tokenstore, token_dir)
             self._api = api
         return self._api
@@ -228,7 +239,7 @@ class GarminProvider(WearableProvider):
         if not self._api:
             return
         try:
-            token_dir = f"/config/.storage/wearablesync_garmin_{self.uid}"
+            token_dir = garmin_token_dir(self.hass, self.uid)
             latest = _dump_tokens(self._api, token_dir)
             if latest and latest != self.tokenstore and latest != "garmin_authenticated_session":
                 self.tokenstore = latest

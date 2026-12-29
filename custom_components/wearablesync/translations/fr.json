@@ -134,6 +134,7 @@
       "unknown": "Erreur inattendue lors de l'authentification."
     },
     "abort": {
+      "wrong_account": "Le compte connecté ne correspond pas au compte à réauthentifier.",
       "already_configured": "Ce compte est déjà configuré.",
       "missing_token_helper": "Identifiants non reçus. Veuillez réessayer.",
       "reauth_successful": "Authentification mise à jour avec succès.",

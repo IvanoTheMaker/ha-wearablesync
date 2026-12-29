@@ -39,14 +39,19 @@ def _get_coordinator(hass: HomeAssistant, account: str | None = None) -> Any | N
     entries = hass.data.get(DOMAIN, {})
     if not entries:
         return None
-    if account and account != "auto":
-        acc = str(account).strip()
-        for coord in entries.values():
-            if acc in (_account_id(coord), coord.entry.entry_id, coord.uid):
-                return coord
+    acc = str(account or "").strip()
+    if not acc or acc == "auto":
+        return next(iter(entries.values()))
     for coord in entries.values():
-        return coord
+        if acc in (_account_id(coord), coord.entry.entry_id, coord.uid):
+            return coord
     return None
+
+def _missing_account_resp(view: HomeAssistantView, account: str | None) -> web.Response:
+    acc = str(account or "").strip()
+    if acc and acc != "auto":
+        return view.json_message(f"Account '{acc}' not found", status_code=404)
+    return view.json_message("Integration not ready", status_code=503)
 
 
 def _pos_float(val: Any, min_valid: float = 0.0001) -> float | None:
@@ -137,7 +142,7 @@ class WearableSyncCapabilitiesView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         coord = _get_coordinator(hass, request.query.get("account"))
         if not coord:
-            return self.json_message("Integration not ready", status_code=503)
+            return _missing_account_resp(self, request.query.get("account"))
         devs = dict(coord.devices_info or {})
         devs["wearable_name"] = _with_alias(devs.get("wearable_name") or coord.provider.brand_name, coord)
         devs["scale_name"] = _with_alias(devs.get("scale_name") or "Smart Scale", coord)
@@ -163,7 +168,7 @@ class WearableSyncWorkoutsListView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         coord = _get_coordinator(hass, request.query.get("account"))
         if not coord:
-            return self.json_message("Integration not ready", status_code=503)
+            return _missing_account_resp(self, request.query.get("account"))
         try:
             limit = min(2000, max(1, int(request.query.get("limit", "1000"))))
         except ValueError:
@@ -194,7 +199,7 @@ class WearableSyncWorkoutDetailView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         coord = _get_coordinator(hass, request.query.get("account"))
         if not coord:
-            return self.json_message("Integration not ready", status_code=503)
+            return _missing_account_resp(self, request.query.get("account"))
         data = await hass.async_add_executor_job(coord.db.get_workout_full, trackid)
         if data and not data.get("points") and data.get("has_gps") is None:
             await coord.async_fetch_single_detail(trackid)
@@ -292,7 +297,7 @@ class WearableSyncWorkoutGpxView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         coord = _get_coordinator(hass, request.query.get("account"))
         if not coord:
-            return self.json_message("Integration not ready", status_code=503)
+            return _missing_account_resp(self, request.query.get("account"))
         data = await hass.async_add_executor_job(coord.db.get_workout_full, trackid)
         if not data or not data.get("points"):
             return self.json_message("No GPS track", status_code=404)
@@ -311,7 +316,7 @@ class WearableSyncBiometricsView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         coord = _get_coordinator(hass, request.query.get("account"))
         if not coord:
-            return self.json_message("Integration not ready", status_code=503)
+            return _missing_account_resp(self, request.query.get("account"))
         try:
             days = min(730, max(1, int(request.query.get("days", "365"))))
         except ValueError:
@@ -348,7 +353,7 @@ class WearableSyncBodyView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         coord = _get_coordinator(hass, request.query.get("account"))
         if not coord:
-            return self.json_message("Integration not ready", status_code=503)
+            return _missing_account_resp(self, request.query.get("account"))
         rows = await hass.async_add_executor_job(coord.db.get_weight_history, 2000)
         for r in rows:
             gt = int(r.get("generated_time") or 0)
@@ -381,7 +386,7 @@ class WearableSyncRefreshView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         coord = _get_coordinator(hass, request.query.get("account"))
         if not coord:
-            return self.json_message("Integration not ready", status_code=503)
+            return _missing_account_resp(self, request.query.get("account"))
         await coord.async_refresh()
         return self.json({"ok": True, "last_update_success": coord.last_update_success})
 
@@ -397,7 +402,7 @@ class WearableSyncSleepDetailView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         coord = _get_coordinator(hass, request.query.get("account"))
         if not coord:
-            return self.json_message("Integration not ready", status_code=503)
+            return _missing_account_resp(self, request.query.get("account"))
         detail = await hass.async_add_executor_job(coord.db.get_sleep_detail, date_str)
         if not detail:
             return self.json_message("Sleep detail not found", status_code=404)
@@ -415,7 +420,7 @@ class WearableSyncTemplatesView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         coord = _get_coordinator(hass, request.query.get("account"))
         if not coord:
-            return self.json_message("Integration not ready", status_code=503)
+            return _missing_account_resp(self, request.query.get("account"))
         rows = await hass.async_add_executor_job(coord.db.list_training_templates)
         return self.json({"templates": rows, "count": len(rows)})
 
@@ -423,7 +428,7 @@ class WearableSyncTemplatesView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         coord = _get_coordinator(hass, request.query.get("account"))
         if not coord:
-            return self.json_message("Integration not ready", status_code=503)
+            return _missing_account_resp(self, request.query.get("account"))
         body = await request.json()
         try:
             created = await coord.provider.async_save_training_template(body)
@@ -444,7 +449,7 @@ class WearableSyncTemplateDetailView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         coord = _get_coordinator(hass, request.query.get("account"))
         if not coord:
-            return self.json_message("Integration not ready", status_code=503)
+            return _missing_account_resp(self, request.query.get("account"))
         body = await request.json()
         try:
             updated = await coord.provider.async_save_training_template(body, template_id)
@@ -457,7 +462,7 @@ class WearableSyncTemplateDetailView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         coord = _get_coordinator(hass, request.query.get("account"))
         if not coord:
-            return self.json_message("Integration not ready", status_code=503)
+            return _missing_account_resp(self, request.query.get("account"))
         try:
             ok = await coord.provider.async_delete_training_template(template_id)
             if ok:
