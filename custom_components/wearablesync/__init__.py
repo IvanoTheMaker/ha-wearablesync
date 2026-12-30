@@ -40,7 +40,7 @@ PLATFORMS: list[Platform] = [
 
 CARDS_URL_BASE = "/wearablesync_cards"
 CARDS_JS_PATH = f"{CARDS_URL_BASE}/wearablesync-cards.js"
-CARDS_VERSION = "1.0.4"
+CARDS_VERSION = "1.0.5"
 
 
 def _get_target_coord(hass: HomeAssistant, account: str | None = None) -> WearableSyncCoordinator | None:

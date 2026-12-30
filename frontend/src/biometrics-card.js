@@ -85,7 +85,7 @@ function renderStepsSvg(container, rows, large = false, style = "zepp", hass = n
     }).join("");
 
     const xIdxs = n > 1 ? [0, Math.floor((n - 1) / 3), Math.floor(((n - 1) * 2) / 3), n - 1] : [0];
-    const xTicks = [...new Set(xIdxs)].map((idx) => `<text x="${(L + idx * slot + slot / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="${tickCol}" font-size="${large ? 11 : 9}">${fmtShortDate(rows[idx].date_str)}</text>`).join("");
+    const xTicks = [...new Set(xIdxs)].map((idx) => `<text x="${(L + idx * slot + slot / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="${tickCol}" font-size="${large ? 11 : 9}">${escHtml(fmtShortDate(rows[idx].date_str))}</text>`).join("");
     const wrapStyle = large ? "position:relative; width:100%; height:100%; display:flex; align-items:center; justify-content:center;" : "position:relative; width:100%;";
     const svgStyle = large ? "width:100%; height:100%; max-height:100%; display:block;" : "width:100%; height:auto; display:block;";
     const tipCss = style === "editorial"
@@ -132,11 +132,11 @@ function renderSleepSvg(container, rows, selectedDate, onSelectDate, large = fal
         const hDp = (dp / tot) * hTot, hLt = (lt / tot) * hTot, hRm = Math.max(0, hTot - hDp - hLt), yTop = T + ph - hTot;
         const isSel = r.date_str === selectedDate, hitW = Math.max(barW, 10), hitX = (L + i * slot + slot / 2 - hitW / 2).toFixed(2);
         const glowAttr = isGlow ? 'style="filter:drop-shadow(0 0 4px rgba(168,85,247,0.55));"' : "";
-        return `<g class="slp-hit" data-sd="${r.date_str}" style="cursor:pointer;"><g ${glowAttr}><rect x="${x}" y="${yTop.toFixed(2)}" width="${barW.toFixed(2)}" height="${hRm.toFixed(2)}" fill="${cRem}"/><rect x="${x}" y="${(yTop + hRm).toFixed(2)}" width="${barW.toFixed(2)}" height="${hLt.toFixed(2)}" fill="${cLt}"/><rect x="${x}" y="${(yTop + hRm + hLt).toFixed(2)}" width="${barW.toFixed(2)}" height="${hDp.toFixed(2)}" fill="${cDp}"/></g>${isSel ? `<rect x="${(Number(x) - 1).toFixed(2)}" y="${(yTop - 1).toFixed(2)}" width="${(barW + 2).toFixed(2)}" height="${(hTot + 2).toFixed(2)}" fill="none" stroke="currentColor" stroke-width="1.5"/>` : ""}<rect x="${hitX}" y="${T}" width="${hitW.toFixed(2)}" height="${ph}" fill="transparent"/></g>`;
+        return `<g class="slp-hit" data-sd="${escHtml(r.date_str)}" style="cursor:pointer;"><g ${glowAttr}><rect x="${x}" y="${yTop.toFixed(2)}" width="${barW.toFixed(2)}" height="${hRm.toFixed(2)}" fill="${cRem}"/><rect x="${x}" y="${(yTop + hRm).toFixed(2)}" width="${barW.toFixed(2)}" height="${hLt.toFixed(2)}" fill="${cLt}"/><rect x="${x}" y="${(yTop + hRm + hLt).toFixed(2)}" width="${barW.toFixed(2)}" height="${hDp.toFixed(2)}" fill="${cDp}"/></g>${isSel ? `<rect x="${(Number(x) - 1).toFixed(2)}" y="${(yTop - 1).toFixed(2)}" width="${(barW + 2).toFixed(2)}" height="${(hTot + 2).toFixed(2)}" fill="none" stroke="currentColor" stroke-width="1.5"/>` : ""}<rect x="${hitX}" y="${T}" width="${hitW.toFixed(2)}" height="${ph}" fill="transparent"/></g>`;
     }).join("");
 
     const xIdxs = n > 1 ? [0, Math.floor((n - 1) / 3), Math.floor(((n - 1) * 2) / 3), n - 1] : [0];
-    const xTicks = [...new Set(xIdxs)].map((idx) => `<text x="${(L + idx * slot + slot / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="${tickCol}" font-size="${large ? 11 : 9}">${fmtShortDate(rows[idx].date_str)}</text>`).join("");
+    const xTicks = [...new Set(xIdxs)].map((idx) => `<text x="${(L + idx * slot + slot / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="${tickCol}" font-size="${large ? 11 : 9}">${escHtml(fmtShortDate(rows[idx].date_str))}</text>`).join("");
     const wrapStyle = large ? "position:relative; width:100%; height:100%; display:flex; align-items:center; justify-content:center;" : "position:relative; width:100%;";
     const svgStyle = large ? "width:100%; height:100%; max-height:100%; display:block;" : "width:100%; height:auto; display:block;";
     const tipCss = style === "editorial"
@@ -190,11 +190,11 @@ function renderSleepRegularitySvg(container, rows, selectedDate, onSelectDate, l
         const isSel = item.r.date_str === selectedDate;
         const hitW = Math.max(barW, 10), hitX = (L + i * slot + slot / 2 - hitW / 2).toFixed(2);
         const glowAttr = isGlow ? 'style="filter:drop-shadow(0 0 4px rgba(99,102,241,0.55));"' : "";
-        return `<g class="sreg-hit" data-sd="${item.r.date_str}" style="cursor:pointer;"><rect x="${x}" y="${y1.toFixed(1)}" width="${barW.toFixed(2)}" height="${bh.toFixed(1)}" rx="3" fill="${col}" ${glowAttr} ${isSel ? 'stroke="currentColor" stroke-width="1.5"' : ""}/>${n <= 20 ? `<text x="${(Number(x) + barW / 2).toFixed(1)}" y="${(y1 - 3).toFixed(1)}" text-anchor="middle" fill="${tickCol}" font-size="8">${item.r.sleep_start}</text>` : ""}<rect x="${hitX}" y="${T}" width="${hitW.toFixed(2)}" height="${ph}" fill="transparent"/></g>`;
+        return `<g class="sreg-hit" data-sd="${escHtml(item.r.date_str)}" style="cursor:pointer;"><rect x="${x}" y="${y1.toFixed(1)}" width="${barW.toFixed(2)}" height="${bh.toFixed(1)}" rx="3" fill="${col}" ${glowAttr} ${isSel ? 'stroke="currentColor" stroke-width="1.5"' : ""}/>${n <= 20 ? `<text x="${(Number(x) + barW / 2).toFixed(1)}" y="${(y1 - 3).toFixed(1)}" text-anchor="middle" fill="${tickCol}" font-size="8">${item.r.sleep_start}</text>` : ""}<rect x="${hitX}" y="${T}" width="${hitW.toFixed(2)}" height="${ph}" fill="transparent"/></g>`;
     }).join("");
 
     const xIdxs = n > 1 ? [0, Math.floor((n - 1) / 3), Math.floor(((n - 1) * 2) / 3), n - 1] : [0];
-    const xTicks = [...new Set(xIdxs)].map((idx) => `<text x="${(L + idx * slot + slot / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="${tickCol}" font-size="${large ? 11 : 9}">${fmtShortDate(rows[idx].date_str)}</text>`).join("");
+    const xTicks = [...new Set(xIdxs)].map((idx) => `<text x="${(L + idx * slot + slot / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="${tickCol}" font-size="${large ? 11 : 9}">${escHtml(fmtShortDate(rows[idx].date_str))}</text>`).join("");
     const wrapStyle = large ? "position:relative; width:100%; height:100%; display:flex; align-items:center; justify-content:center;" : "position:relative; width:100%;";
     const svgStyle = large ? "width:100%; height:100%; max-height:100%; display:block;" : "width:100%; height:auto; display:block;";
     const tipCss = style === "editorial"
@@ -580,11 +580,11 @@ class WearableSyncBiometricsCard extends HTMLElement {
             const sumParts = [];
             if (lat.biocharge_physical != null) sumParts.push(`${physShort} ${lat.biocharge_physical}%`);
             if (lat.biocharge_mental != null) sumParts.push(`${mentShort} ${lat.biocharge_mental}%`);
-            if (lat.readiness != null) sumParts.push(`${tr(h, "readiness")} ${lat.readiness}`);
+            if (lat.readiness != null) sumParts.push(`${tr(h, "readiness")} ${escHtml(lat.readiness)}`);
             const bioItems = [
                 { k: "biocharge_physical", v: lat.biocharge_physical != null ? `${lat.biocharge_physical}%` : null, l: tr(h, "bio_phys"), ico: "🔋", col: "#10b981", pct: lat.biocharge_physical || 0, badge: getMetricBadge(h, "biocharge_physical", lat.biocharge_physical), tip: tr(h, "tip_bio_phys") },
                 { k: "biocharge_mental", v: lat.biocharge_mental != null ? `${lat.biocharge_mental}%` : null, l: tr(h, "bio_ment"), ico: "🧠", col: "#a855f7", pct: lat.biocharge_mental || 0, badge: getMetricBadge(h, "biocharge_mental", lat.biocharge_mental), tip: tr(h, "tip_bio_ment") },
-                { k: "readiness", v: lat.readiness, l: tr(h, "readiness"), ico: "⚡", col: "#22d3ee", pct: lat.readiness || 0, badge: getMetricBadge(h, "readiness", lat.readiness), tip: tr(h, "tip_readiness") },
+                { k: "readiness", v: lat.readiness != null ? escHtml(lat.readiness) : null, l: tr(h, "readiness"), ico: "⚡", col: "#22d3ee", pct: lat.readiness || 0, badge: getMetricBadge(h, "readiness", lat.readiness), tip: tr(h, "tip_readiness") },
             ].filter((x) => x.v != null);
             out += `<details class="bio-det" id="det-bio" ${this._openBio ? "open" : ""}><summary><span class="det-left">🔋 BioCharge${this._infoIcon(tr(h, "tip_bio_phys"))}</span><span class="det-right">${sumParts.join(" • ")} ▾</span></summary><div class="det-body">${this._renderTileGrid(bioItems, rows)}</div></details>`;
         }
@@ -612,7 +612,7 @@ class WearableSyncBiometricsCard extends HTMLElement {
             : "";
         const hypnoPanel = includeHypno
             ? `<details class="bio-det" id="det-hypno" style="margin-top:10px; margin-bottom:0;" ${this._openHypno ? "open" : ""}>
-            <summary><span class="det-left">🌙 ${tr(h, "sleep_hypno")} (${fmtShortDate(selSleep.date_str)})</span><span class="det-right"><button class="fs-btn" id="hypno-fs-btn" style="padding:1px 7px; font-size:11px;">⤢</button><span>▾</span></span></summary>
+            <summary><span class="det-left">🌙 ${tr(h, "sleep_hypno")} (${escHtml(fmtShortDate(selSleep.date_str))})</span><span class="det-right"><button class="fs-btn" id="hypno-fs-btn" style="padding:1px 7px; font-size:11px;">⤢</button><span>▾</span></span></summary>
             <div class="det-body">
               <div class="tpills" style="margin-bottom:6px;">
                 <button class="tpill ${this._showSleepHr ? "on" : ""}" id="hypno-hr-btn" style="color:${hrCol};">${this._showSleepHr ? "✓ " : "+ "}❤️ ${tr(h, "sleep_hr")}</button>
@@ -622,7 +622,7 @@ class WearableSyncBiometricsCard extends HTMLElement {
             </div>
            </details>`
             : "";
-        return `<div class="sleep-detail"><div class="sec-h" style="margin-bottom:4px;"><span>${tr(h, "night_of")} ${fmtShortDate(selSleep.date_str)} (${selSleep.sleep_start || "?"} → ${selSleep.sleep_end || "?"})</span><span style="display:flex; align-items:center; gap:6px;"><strong>${fmtHm(selSleep.sleep_total_min)}</strong>${selSleep.sleep_score ? ` • ${tr(h, "score_short")} ${selSleep.sleep_score} ${renderContextPill(getMetricBadge(h, "sleep_score", selSleep.sleep_score))}` : ""} ${navBtns}</span></div><div class="sleep-bar"><div style="width:${(dp / tot) * 100}%; background:${cDp};"></div><div style="width:${(lt / tot) * 100}%; background:${cLt};"></div><div style="width:${(rm / tot) * 100}%; background:${cRm};"></div><div style="width:${(wk / tot) * 100}%; background:${cWk};"></div></div><div class="sleep-leg"><span><i class="dot" style="background:${cDp}"></i>${tr(h, "deep")}: ${fmtHm(dp)}</span><span><i class="dot" style="background:${cLt}"></i>${tr(h, "light")}: ${fmtHm(lt)}</span><span><i class="dot" style="background:${cRm}"></i>${tr(h, "rem")}: ${fmtHm(rm)}</span><span><i class="dot" style="background:${cWk}"></i>${tr(h, "awake")}: ${wk}m</span>${hypHtml}</div>${hypnoPanel}</div>`;
+        return `<div class="sleep-detail"><div class="sec-h" style="margin-bottom:4px;"><span>${tr(h, "night_of")} ${escHtml(fmtShortDate(selSleep.date_str))} (${escHtml(selSleep.sleep_start || "?")} → ${escHtml(selSleep.sleep_end || "?")})</span><span style="display:flex; align-items:center; gap:6px;"><strong>${fmtHm(selSleep.sleep_total_min)}</strong>${selSleep.sleep_score ? ` • ${tr(h, "score_short")} ${selSleep.sleep_score} ${renderContextPill(getMetricBadge(h, "sleep_score", selSleep.sleep_score))}` : ""} ${navBtns}</span></div><div class="sleep-bar"><div style="width:${(dp / tot) * 100}%; background:${cDp};"></div><div style="width:${(lt / tot) * 100}%; background:${cLt};"></div><div style="width:${(rm / tot) * 100}%; background:${cRm};"></div><div style="width:${(wk / tot) * 100}%; background:${cWk};"></div></div><div class="sleep-leg"><span><i class="dot" style="background:${cDp}"></i>${tr(h, "deep")}: ${fmtHm(dp)}</span><span><i class="dot" style="background:${cLt}"></i>${tr(h, "light")}: ${fmtHm(lt)}</span><span><i class="dot" style="background:${cRm}"></i>${tr(h, "rem")}: ${fmtHm(rm)}</span><span><i class="dot" style="background:${cWk}"></i>${tr(h, "awake")}: ${wk}m</span>${hypHtml}</div>${hypnoPanel}</div>`;
     }
 
     async _drawHypnoBox(box, selSleep, large = false) {
@@ -687,7 +687,7 @@ class WearableSyncBiometricsCard extends HTMLElement {
         const heroEl = r.getElementById("bio-hero");
         if (st === "cyber" || st === "editorial") {
             const steps = lat.steps ?? 0, goal = lat.step_goal || 8000, pct = Math.min(100, Math.round((steps / goal) * 100));
-            const heroVal = lat.hybrid_charge != null ? `${lat.hybrid_charge}` : (lat.readiness != null ? `${lat.readiness}` : `${steps.toLocaleString()}`);
+            const heroVal = lat.hybrid_charge != null ? `${lat.hybrid_charge}` : (lat.readiness != null ? `${escHtml(lat.readiness)}` : `${steps.toLocaleString()}`);
             const heroSub = lat.hybrid_charge != null
                 ? (isGarmin ? tr(h, "body_battery") : tr(h, "hybrid_charge"))
                 : (lat.readiness != null ? (isGarmin ? tr(h, "tr_readiness") : tr(h, "readiness")) : `${tr(h, "steps")} (${pct}%)`);
@@ -704,7 +704,7 @@ class WearableSyncBiometricsCard extends HTMLElement {
                 { k: "calories", v: lat.calories != null ? `${lat.calories} kcal` : "-", l: tr(h, "calories"), ico: "🔥", col: "#f59e0b", pct: Math.min(100, Math.round(((lat.calories || 0) / 500) * 100)) },
                 { k: "active_min", v: lat.active_min != null ? `${lat.active_min} min` : "-", l: tr(h, "act_min"), ico: "⏱️", col: "#a855f7", pct: Math.min(100, Math.round(((lat.active_min || 0) / 30) * 100)) },
             ];
-            nowHtml += `<div class="sec"><div class="sec-h"><span>${tr(h, "act_today")} (${fmtShortDate(lat.date_str)})</span><span>${steps.toLocaleString()} / ${goal.toLocaleString()} (${pct}%)</span></div><div class="prog-bg"><div class="prog-fill" style="width:${pct}%; background:${barCol};"></div></div>${this._renderTileGrid(actItems, rows)}</div>`;
+            nowHtml += `<div class="sec"><div class="sec-h"><span>${tr(h, "act_today")} (${escHtml(fmtShortDate(lat.date_str))})</span><span>${steps.toLocaleString()} / ${goal.toLocaleString()} (${pct}%)</span></div><div class="prog-bg"><div class="prog-fill" style="width:${pct}%; background:${barCol};"></div></div>${this._renderTileGrid(actItems, rows)}</div>`;
         }
 
         if (c.show_today_recovery) {
@@ -716,7 +716,7 @@ class WearableSyncBiometricsCard extends HTMLElement {
                 : null;
             const energyHtml = this._buildEnergyPanelsHtml(lat, rows);
             const recs = [
-                { k: "readiness", v: isGarmin ? lat.readiness : null, l: tr(h, "tr_readiness"), ico: "🎯", col: "#22d3ee", pct: lat.readiness || 0, badge: getMetricBadge(h, "readiness", lat.readiness), tip: tr(h, "tip_tr") },
+                { k: "readiness", v: isGarmin && lat.readiness != null ? escHtml(lat.readiness) : null, l: tr(h, "tr_readiness"), ico: "🎯", col: "#22d3ee", pct: lat.readiness || 0, badge: getMetricBadge(h, "readiness", lat.readiness), tip: tr(h, "tip_tr") },
                 { k: "skin_temp_delta", v: skinTempStr, l: tr(h, "skin_temp"), ico: "🌡️", col: "#fb7185", pct: 60, tip: tr(h, "tip_skin_temp") },
                 { k: null, v: lat.emotion_label != null ? escHtml(lat.emotion_label) : null, l: tr(h, "emotion"), ico: "😌", col: "#c084fc", pct: 70 },
                 { k: "stress_avg", v: lat.stress_current ?? lat.stress_avg, l: lat.stress_current != null ? tr(h, "stress_cur") : tr(h, "stress_avg"), ico: "🌀", col: "#f59e0b", pct: lat.stress_current ?? lat.stress_avg ?? 0, badge: getMetricBadge(h, "stress_avg", lat.stress_current ?? lat.stress_avg), tip: tr(h, "tip_stress") },
@@ -877,7 +877,7 @@ class WearableSyncBiometricsCard extends HTMLElement {
         const h = this._hass, { box, close } = openWearableSyncModal(this._style);
         const hrCol = themeColor("#f43f5e", this._style), rpCol = themeColor("#22c55e", this._style);
         const renderInside = () => {
-            box.innerHTML = `<div class="zm-head"><div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;"><strong style="font-size:15px;">🌙 ${fmtShortDate(selSleep.date_str)} (${selSleep.sleep_start || "?"} → ${selSleep.sleep_end || "?"})</strong><button class="zm-pill ${this._showSleepHr ? "on" : ""}" id="zm-hhr" style="color:${hrCol};">${this._showSleepHr ? "✓ " : "+ "}❤️ ${tr(h, "sleep_hr")}</button><button class="zm-pill ${this._showSleepResp ? "on" : ""}" id="zm-hrp" style="color:${rpCol};">${this._showSleepResp ? "✓ " : "+ "}🫁 ${tr(h, "sleep_resp")}</button></div><button class="zm-btn" id="zm-x">✕ ${tr(h, "close")}</button></div><div class="zm-body" id="zm-hypno">${renderSkeletonHtml(2)}</div>`;
+            box.innerHTML = `<div class="zm-head"><div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;"><strong style="font-size:15px;">🌙 ${escHtml(fmtShortDate(selSleep.date_str))} (${escHtml(selSleep.sleep_start || "?")} → ${escHtml(selSleep.sleep_end || "?")})</strong><button class="zm-pill ${this._showSleepHr ? "on" : ""}" id="zm-hhr" style="color:${hrCol};">${this._showSleepHr ? "✓ " : "+ "}❤️ ${tr(h, "sleep_hr")}</button><button class="zm-pill ${this._showSleepResp ? "on" : ""}" id="zm-hrp" style="color:${rpCol};">${this._showSleepResp ? "✓ " : "+ "}🫁 ${tr(h, "sleep_resp")}</button></div><button class="zm-btn" id="zm-x">✕ ${tr(h, "close")}</button></div><div class="zm-body" id="zm-hypno">${renderSkeletonHtml(2)}</div>`;
             box.querySelector("#zm-x").addEventListener("click", close);
             box.querySelector("#zm-hhr").addEventListener("click", () => { this._showSleepHr = !this._showSleepHr; renderInside(); this._render(); });
             box.querySelector("#zm-hrp").addEventListener("click", () => { this._showSleepResp = !this._showSleepResp; renderInside(); this._render(); });

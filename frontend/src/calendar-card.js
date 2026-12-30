@@ -502,7 +502,7 @@ class WearableSyncCalendarCard extends HTMLElement {
         const bio = d.bioByDay.get(iso), body = d.bodyByDay.get(iso);
         const workouts = (d.workoutsByDay.get(iso) || []).filter((w) => this._sportFilter === "all" || String(w.type_id) === String(this._sportFilter));
         const parts = [`<strong>${fmtFriendlyDay(h, iso, `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`)}</strong>`];
-        if (workouts.length) parts.push(`🏆 ${workouts.map((w) => `${trSport(h, w.sport_name)} (${w.distance_km > 0 ? fmtDist(w.distance_km, imp) : fmtDur(w.duration_s)})`).join(", ")}`);
+        if (workouts.length) parts.push(`🏆 ${workouts.map((w) => `${escHtml(trSport(h, w.sport_name))} (${w.distance_km > 0 ? fmtDist(w.distance_km, imp) : fmtDur(w.duration_s)})`).join(", ")}`);
         if (bio?.steps != null) parts.push(`👟 ${bio.steps.toLocaleString()}`);
         if (bio?.sleep_total_min > 0) parts.push(`🌙 ${fmtHm(bio.sleep_total_min)}${bio.sleep_score ? ` (${bio.sleep_score})` : ""}`);
         if (bio?.resting_hr != null) parts.push(`❤️ ${bio.resting_hr} bpm`);

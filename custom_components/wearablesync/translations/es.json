@@ -126,6 +126,7 @@
       "wait_qr": "Esperando confirmación del código QR en tu teléfono..."
     },
     "error": {
+      "qr_timeout": "El código QR ha caducado. Inténtalo de nuevo.",
       "invalid_auth": "Credenciales o token no válidos/caducados.",
       "cannot_connect": "No se puede conectar al servidor.",
       "xiaomi_2fa": "Xiaomi requiere verificación 2FA/Captcha. Usa código QR o Token manual.",

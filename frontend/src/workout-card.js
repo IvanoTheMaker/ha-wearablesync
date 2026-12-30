@@ -975,7 +975,7 @@ class WearableSyncWorkoutCard extends HTMLElement {
         const h = this._hass, imp = isImperial(h, this._config.unit_system), rawLaps = d.laps || [], isGlow = this._style === "cyber" || this._style === "futuristic";
         let rows = [];
         if (this._lapMode === 1) {
-            rows = rawLaps.map((l) => ({ label: String(l.km), sec: l.seconds, pace: fmtPaceVal(l.seconds, imp), hr: l.avg_hr || "-", dur: l.cum_str || fmtDur(l.cum_sec) }));
+            rows = rawLaps.map((l) => ({ label: String(l.km), sec: l.seconds, pace: fmtPaceVal(l.seconds, imp), hr: l.avg_hr || "-", dur: escHtml(l.cum_str || fmtDur(l.cum_sec)) }));
         } else {
             for (let i = 0; i < rawLaps.length; i += 5) {
                 const grp = rawLaps.slice(i, i + 5), avgS = Math.round(grp.reduce((a, b) => a + b.seconds, 0) / grp.length), hrs = grp.map((g) => g.avg_hr).filter(Boolean), last = grp[grp.length - 1];

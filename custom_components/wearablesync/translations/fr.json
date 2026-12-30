@@ -126,6 +126,7 @@
       "wait_qr": "En attente de confirmation du QR Code sur votre téléphone..."
     },
     "error": {
+      "qr_timeout": "QR Code expiré ou non confirmé à temps. Veuillez réessayer.",
       "invalid_auth": "Identifiants ou jeton invalides/expirés.",
       "cannot_connect": "Impossible de joindre le serveur.",
       "xiaomi_2fa": "Xiaomi exige une vérification 2FA/Captcha. Utilisez la connexion par QR Code ou le Jeton manuel.",

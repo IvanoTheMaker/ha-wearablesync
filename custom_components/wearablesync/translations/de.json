@@ -126,6 +126,7 @@
       "wait_qr": "Warte auf QR-Code-Bestätigung auf deinem Smartphone..."
     },
     "error": {
+      "qr_timeout": "QR-Code abgelaufen oder nicht rechtzeitig bestätigt. Bitte erneut versuchen.",
       "invalid_auth": "Ungültige Zugangsdaten oder abgelaufenes Token.",
       "cannot_connect": "Kein Server erreichbar.",
       "xiaomi_2fa": "Xiaomi verlangt 2FA/Captcha. Bitte QR-Code-Anmeldung oder Manuelles Token verwenden.",
