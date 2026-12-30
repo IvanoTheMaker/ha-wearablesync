@@ -29,6 +29,7 @@ from ..const import (
     CONF_GARMIN_IS_CN,
     CONF_USER_ID,
     GARMIN_SPORT_MAP,
+    SPORT_TYPE_OTHER,
     PROVIDER_GARMIN,
 )
 from .base import ProviderAuthError, WearableProvider
@@ -611,7 +612,7 @@ class GarminProvider(WearableProvider):
                 if not aid:
                     continue
                 t_key = str((a.get("activityType") or {}).get("typeKey") or "").lower()
-                tid = GARMIN_SPORT_MAP.get(t_key, 1)
+                tid = GARMIN_SPORT_MAP.get(t_key, SPORT_TYPE_OTHER)
                 dur_s = int(round(float(a.get("duration") or 0)))
                 dist_m = float(a.get("distance") or 0)
                 start_ts = _parse_garmin_ts(a.get("startTimeGMT") or a.get("startTimeLocal"))

@@ -187,7 +187,7 @@ class WearableSyncDB:
                     altitude_descend, gear_id, course_title, heart_range, source, raw_json
                 ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(trackid) DO UPDATE SET
-                    end_time=excluded.end_time, sport_name=excluded.sport_name,
+                    end_time=excluded.end_time, type_id=excluded.type_id, sport_name=excluded.sport_name,
                     gear_id=excluded.gear_id, exercise_load=excluded.exercise_load,
                     raw_json=excluded.raw_json
                 """,

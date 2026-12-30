@@ -116,7 +116,10 @@ XIAOMI_MODELS: dict[str, str] = {
 PROVIDER_GARMIN = "garmin"
 CONF_GARMIN_IS_CN = "is_cn"
 
+SPORT_TYPE_OTHER = 999
+
 GARMIN_SPORT_MAP: dict[str, int] = {
+    "badminton": 92,
     "running": 1,
     "street_running": 1,
     "track_running": 29,
@@ -154,6 +157,7 @@ GARMIN_SPORT_MAP: dict[str, int] = {
 
 
 SPORT_TYPES: dict[int, str] = {
+    SPORT_TYPE_OTHER: "Other",
     1: "Outdoor Running",
     2: "Walking",
     3: "Treadmill",

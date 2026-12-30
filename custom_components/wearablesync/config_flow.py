@@ -15,6 +15,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.components.http import current_request
 from homeassistant.core import callback
+from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.selector import (
     SelectOptionDict,
@@ -301,6 +302,8 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             CONF_BACKFILL_DAYS: int(user_input[CONF_BACKFILL_DAYS]),
                         },
                     )
+            except AbortFlow:
+                raise
             except ValueError:
                 errors["base"] = "invalid_auth"
             except (aiohttp.ClientError, TimeoutError):
@@ -394,6 +397,8 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             CONF_BACKFILL_DAYS: int(user_input[CONF_BACKFILL_DAYS]),
                         },
                     )
+            except AbortFlow:
+                raise
             except ValueError:
                 errors["base"] = "qr_timeout"
             except Exception:  # noqa: BLE001
@@ -483,6 +488,8 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             CONF_BACKFILL_DAYS: int(user_input[CONF_BACKFILL_DAYS]),
                         },
                     )
+            except AbortFlow:
+                raise
             except ValueError as err:
                 msg = str(err)
                 errors["base"] = msg if msg in ("xiaomi_2fa", "invalid_auth", "cannot_connect") else "invalid_auth"
@@ -624,6 +631,8 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_BACKFILL_DAYS: self._garmin_backfill_days,
                     },
                 )
+            except AbortFlow:
+                raise
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("Garmin login error: %s", err)
                 msg = str(err).lower()
@@ -705,6 +714,8 @@ class WearableSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_BACKFILL_DAYS: self._garmin_backfill_days,
                     },
                 )
+            except AbortFlow:
+                raise
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("Garmin MFA confirmation error: %s", err)
                 errors["base"] = "invalid_mfa"

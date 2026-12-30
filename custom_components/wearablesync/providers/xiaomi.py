@@ -23,6 +23,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
 from ..const import (
+    SPORT_TYPE_OTHER,
     AUTH_EMAIL,
     CAP_PAI,
     CAP_SCALE,
@@ -284,6 +285,12 @@ def _rc4_crypt(key_bytes: bytes, data: bytes) -> bytes:
         s[i], s[j] = s[j], s[i]
         out[idx] = b ^ s[(s[i] + s[j]) & 0xFF]
     return bytes(out)
+
+
+def _rc4_decrypt_json(snonce: str, raw_txt: str) -> Any:
+    """Decrypt and parse a response (blocking: run in the executor)."""
+    dec = _rc4_crypt(base64.b64decode(snonce), base64.b64decode(raw_txt))
+    return json.loads(dec.decode("utf-8"))
 
 
 def _generate_nonce() -> str:
@@ -550,7 +557,8 @@ async def async_fetch_xiaomi_device_info(
     try:
         tok = await async_refresh_xiaomi_with_passtoken(hass, uid, pass_token, sid="xiaomiio")
         iot_host = "api.io.mi.com" if region == "cn" else f"{region}.api.io.mi.com"
-        enc_params, snonce, _ = _encrypt_params(
+        enc_params, snonce, _ = await hass.async_add_executor_job(
+            _encrypt_params,
             "POST",
             "/home/device_list",
             tok["ssecurity"],
@@ -577,8 +585,7 @@ async def async_fetch_xiaomi_device_info(
             if resp.status != 200:
                 return {}
             raw_txt = await resp.text()
-            dec = _rc4_crypt(base64.b64decode(snonce), base64.b64decode(raw_txt))
-            parsed = json.loads(dec.decode("utf-8"))
+            parsed = await hass.async_add_executor_job(_rc4_decrypt_json, snonce, raw_txt)
             dev_list = (parsed.get("result") or {}).get("list") or []
     except Exception as err:  # noqa: BLE001
         _LOGGER.debug("Xiaomi device_list fallback: %s", err)
@@ -619,8 +626,8 @@ async def async_xiaomi_request(
     session = async_get_clientsession(hass)
     is_get = method.upper() == "GET"
     sig_p = sign_path or path
-    enc_params, snonce, _ = _encrypt_params(
-        "GET" if is_get else "POST", sig_p, ssecurity, data_obj or {}
+    enc_params, snonce, _ = await hass.async_add_executor_job(
+        _encrypt_params, "GET" if is_get else "POST", sig_p, ssecurity, data_obj or {}
     )
     headers = {
         "User-Agent": _XIAOMI_UA,
@@ -649,8 +656,7 @@ async def async_xiaomi_request(
                 return None, resp.status
             raw_txt = await resp.text()
             try:
-                dec_bytes = _rc4_crypt(base64.b64decode(snonce), base64.b64decode(raw_txt))
-                parsed = json.loads(dec_bytes.decode("utf-8"))
+                parsed = await hass.async_add_executor_job(_rc4_decrypt_json, snonce, raw_txt)
                 return parsed, 200
             except Exception:  # noqa: BLE001
                 try:
@@ -1296,8 +1302,7 @@ class XiaomiProvider(WearableProvider):
             raw_v = r.get("value")
             val = json.loads(raw_v) if isinstance(raw_v, str) else (raw_v if isinstance(raw_v, dict) else {})
             key = str(r.get("key") or val.get("key") or "workout").lower()
-            st_type = int(val.get("sport_type") or 1)
-            tid = XIAOMI_SPORT_TYPE_MAP.get(key, st_type)
+            tid = XIAOMI_SPORT_TYPE_MAP.get(key, SPORT_TYPE_OTHER)
 
             start_t = int(val.get("start_time") or val.get("time") or r.get("time") or 0)
             dur_s = int(round(float(val.get("duration") or 0)))
@@ -1468,7 +1473,9 @@ class XiaomiProvider(WearableProvider):
                 cad_map: dict[int, int] = {}
                 stride_map: dict[int, int] = {}
                 if metrics_bin:
-                    hr_map, cad_map, stride_map = _parse_xiaomi_metrics_bin(metrics_bin, start_ts)
+                    hr_map, cad_map, stride_map = await self.hass.async_add_executor_job(
+                        _parse_xiaomi_metrics_bin, metrics_bin, start_ts
+                    )
                 if hr_map:
                     hr_parts = []
                     prev_t, prev_h = 0, 0
@@ -1487,7 +1494,9 @@ class XiaomiProvider(WearableProvider):
                 if stride_map:
                     d_out["xiaomi_stride"] = [[t_k, stride_map[t_k]] for t_k in sorted(stride_map)]
                 if gps_bin:
-                    points = _parse_xiaomi_gps_bin(gps_bin, start_ts, hr_map)
+                    points = await self.hass.async_add_executor_job(
+                        _parse_xiaomi_gps_bin, gps_bin, start_ts, hr_map
+                    )
             except ProviderAuthError:
                 raise
             except Exception as err:  # noqa: BLE001
