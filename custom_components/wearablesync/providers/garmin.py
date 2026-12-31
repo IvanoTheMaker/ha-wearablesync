@@ -294,6 +294,8 @@ class GarminProvider(WearableProvider):
             if pk:
                 self._profile_pk = int(pk)
                 return self._profile_pk
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
         return None
@@ -326,6 +328,8 @@ class GarminProvider(WearableProvider):
                 elif name and devs_info.get("wearable_name") == "Garmin Wearable":
                     devs_info["wearable_name"] = name
                     devs_info["wearable_fw"] = fw
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
 
@@ -337,6 +341,8 @@ class GarminProvider(WearableProvider):
         try:
             if api.get_activities(0, 1) or []:
                 caps.add(CAP_WORKOUTS)
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
         try:
@@ -344,21 +350,29 @@ class GarminProvider(WearableProvider):
                 gears = [g for g in (api.get_gear(pk) or []) if self._is_supported_gear(g)]
                 if gears:
                     caps.add(CAP_GEARS)
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
         try:
             if api.get_hrv_data(today_str):
                 caps.add(CAP_HRV_RMSSD)
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
         try:
             if api.get_training_readiness(today_str):
                 caps.add(CAP_READINESS)
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
         try:
             if api.get_spo2_data(today_str):
                 caps.add(CAP_SPO2)
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
         try:
@@ -366,6 +380,8 @@ class GarminProvider(WearableProvider):
             w_res = api.get_weigh_ins(start_w, today_str) or {}
             if w_res.get("dailyWeightSummaries") or w_res.get("dateWeightList"):
                 caps.add(CAP_SCALE)
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
 
@@ -441,6 +457,8 @@ class GarminProvider(WearableProvider):
                 d["hybrid_charge_wake"] = int(round(float(bb_wake)))
             if summ.get("averageSpo2") is not None and float(summ["averageSpo2"]) > 0:
                 d["spo2"] = int(round(float(summ["averageSpo2"])))
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
 
@@ -507,6 +525,8 @@ class GarminProvider(WearableProvider):
                 d["resting_hr"] = int(slp["restingHeartRate"])
             if slp_res.get("avgOvernightHrv"):
                 d["hrv_avg"] = round(float(slp_res["avgOvernightHrv"]), 1)
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
 
@@ -516,6 +536,8 @@ class GarminProvider(WearableProvider):
             if hs.get("lastNightAvg"):
                 d["hrv_avg"] = round(float(hs["lastNightAvg"]), 1)
                 d["hrv_last"] = int(round(float(hs["lastNightAvg"])))
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
 
@@ -525,6 +547,8 @@ class GarminProvider(WearableProvider):
                 sc = rdns[-1].get("score")
                 if sc is not None and 0 <= int(sc) <= 100:
                     d["readiness"] = int(sc)
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
 
@@ -648,6 +672,8 @@ class GarminProvider(WearableProvider):
                         "source": "garmin.connect",
                     }
                 )
+        except GarminConnectAuthenticationError:
+            raise
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Garmin get_activities err: %s", err)
 
@@ -667,6 +693,8 @@ class GarminProvider(WearableProvider):
                         gs = api.get_gear_stats(gid) or {}
                         tot_m = float(gs.get("totalDistance") or 0)
                         tot_cnt = int(gs.get("totalActivities") or 0)
+                    except GarminConnectAuthenticationError:
+                        raise
                     except Exception:  # noqa: BLE001
                         pass
                     make_model = " ".join(
@@ -685,6 +713,8 @@ class GarminProvider(WearableProvider):
                             "status": 1 if str(g.get("gearStatusName") or "active").lower() == "active" else 0,
                         }
                     )
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
 
@@ -694,6 +724,8 @@ class GarminProvider(WearableProvider):
                     ag = api.get_activity_gear(w["trackid"]) or []
                     if isinstance(ag, list) and ag and isinstance(ag[0], dict) and ag[0].get("uuid"):
                         w["gearId"] = str(ag[0]["uuid"])
+                except GarminConnectAuthenticationError:
+                    raise
                 except Exception:  # noqa: BLE001
                     pass
 
@@ -701,6 +733,8 @@ class GarminProvider(WearableProvider):
         try:
             w_res = api.get_weigh_ins(week_ago_str, today_str)
             weight_items = self._normalize_weight_items(w_res)
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
 
@@ -804,6 +838,8 @@ class GarminProvider(WearableProvider):
                         "cum_str": f"{m:02d}:{s:02d}",
                     }
                 )
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
 
@@ -828,6 +864,8 @@ class GarminProvider(WearableProvider):
                         "color": zone_colors.get(zn, "#94a3b8"),
                     }
                 )
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
         
@@ -841,6 +879,8 @@ class GarminProvider(WearableProvider):
                 es_res = api.get_activity_exercise_sets(trackid)
                 if isinstance(es_res, dict) and es_res.get("exerciseSets"):
                     det["exerciseSets"] = es_res["exerciseSets"]
+        except GarminConnectAuthenticationError:
+            raise
         except Exception:  # noqa: BLE001
             pass
 

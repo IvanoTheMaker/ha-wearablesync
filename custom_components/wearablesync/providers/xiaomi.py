@@ -1360,7 +1360,7 @@ class XiaomiProvider(WearableProvider):
         self, start_dt: datetime, end_dt: datetime
     ) -> dict[str, dict[str, Any]]:
         items = await self._fetch_fitness_items(int(start_dt.timestamp()), int(end_dt.timestamp()))
-        by_date, _ = self._normalize_items(items)
+        by_date, _ = await self.hass.async_add_executor_job(self._normalize_items, items)
         return by_date
 
     async def async_fetch_recent(self, now: datetime) -> dict[str, Any]:
@@ -1381,9 +1381,9 @@ class XiaomiProvider(WearableProvider):
         if newest > last and self._incomplete == failed_before:
             await self.hass.async_add_executor_job(self.db.set_meta, "xiaomi_last_data_ts", str(newest))
         _LOGGER.debug("Xiaomi sync da %s, incompleto=%s", start, self._incomplete != failed_before)
-        by_date, weight_items = self._normalize_items(fit_items)
+        by_date, weight_items = await self.hass.async_add_executor_job(self._normalize_items, fit_items)
         sport_records = await self._fetch_sport_records()
-        workouts_norm = self._normalize_workouts(sport_records)
+        workouts_norm = await self.hass.async_add_executor_job(self._normalize_workouts, sport_records)
 
         new_caps = set(self.capabilities)
         if any(d.get("sleep_total_min") for d in by_date.values()):
@@ -1534,5 +1534,5 @@ class XiaomiProvider(WearableProvider):
         now = dt_util.now()
         s_ts = int((now - timedelta(days=365)).timestamp())
         items = await self._fetch_fitness_items(s_ts, int(now.timestamp()))
-        _, weight_items = self._normalize_items(items)
+        _, weight_items = await self.hass.async_add_executor_job(self._normalize_items, items)
         return weight_items
